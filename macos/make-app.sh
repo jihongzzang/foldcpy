@@ -35,6 +35,10 @@ cp "$BUILD/server/scrcpy-server" "$APP/Contents/Resources/scrcpy-server"
 cp "$ROOT/app/data/scrcpy.png" "$APP/Contents/Resources/scrcpy.png"
 cp "$ROOT/app/data/disconnected.png" "$APP/Contents/Resources/disconnected.png"
 cp "$SWIFT_BIN" "$APP/Contents/MacOS/Foldcpy"
+# App icon (Dock, Finder): CFBundleIconFile in Info.plist
+cp "$ROOT/macos/icon/Foldcpy.icns" "$APP/Contents/Resources/Foldcpy.icns"
+# Left by an earlier version of this script
+(cd "$ROOT" && rm -f dist/Foldcpy.app/Contents/Resources/icon.png)
 chmod +x "$APP/Contents/MacOS/Foldcpy" "$APP/Contents/Resources/foldcpy-bin"
 
 VERSION="$(sed -n "s/^ *version: '\(.*\)',/\1/p" "$ROOT/meson.build" | head -1)"
@@ -48,6 +52,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
     <key>CFBundleDisplayName</key><string>Foldcpy</string>
     <key>CFBundleIdentifier</key><string>local.foldcpy</string>
     <key>CFBundleExecutable</key><string>Foldcpy</string>
+    <key>CFBundleIconFile</key><string>Foldcpy</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>${VERSION:-0}</string>
     <key>CFBundleVersion</key><string>${VERSION:-0}</string>
@@ -64,5 +69,7 @@ EOF
 
 # Ad-hoc signature: gives the bundle a stable identity on this Mac
 codesign --force --sign - "$APP"
+# Finder and the Dock cache the icon of a bundle they have already seen
+touch "$APP"
 
 echo "Built: $APP"

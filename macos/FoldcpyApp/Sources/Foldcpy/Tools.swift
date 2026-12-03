@@ -100,18 +100,20 @@ enum Tools {
     }
 }
 
-/// A long-running child process whose output is delivered line by line on the
-/// main queue.
+/// A long-running child process whose output (stdout and stderr, in the
+/// order they are written) is delivered line by line on the main queue.
 final class LineProcess {
     private let process = Process()
     private let input = Pipe()
-    private var buffers: [ObjectIdentifier: Data] = [:]
+    private var buffer = Data()
     private let queue = DispatchQueue(label: "foldcpy.lineprocess")
 
     var onLine: ((String) -> Void)?
-    var onExit: ((Int32) -> Void)?
+    /// Exit status, and whether the process was killed by a signal
+    var onExit: ((Int32, Bool) -> Void)?
 
     var isRunning: Bool { process.isRunning }
+    var pid: Int32 { process.processIdentifier }
 
     func start(_ path: String, _ args: [String]) throws {
         process.executableURL = URL(fileURLWithPath: path)
@@ -119,34 +121,33 @@ final class LineProcess {
         process.environment = Tools.environment
         process.standardInput = input
 
-        let out = Pipe()
-        let err = Pipe()
-        process.standardOutput = out
-        process.standardError = err
-        for pipe in [out, err] {
-            let handle = pipe.fileHandleForReading
-            let key = ObjectIdentifier(handle)
-            handle.readabilityHandler = { [weak self] h in
-                let data = h.availableData
-                guard let self else { return }
-                if data.isEmpty {
-                    h.readabilityHandler = nil
-                    return
-                }
-                self.queue.async { self.consume(data, key: key) }
+        // A single pipe for both streams keeps the lines in arrival order
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = output
+        output.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                return
             }
+            guard let self else { return }
+            self.queue.async { self.consume(data) }
         }
 
         process.terminationHandler = { [weak self] p in
             let status = p.terminationStatus
-            DispatchQueue.main.async { self?.onExit?(status) }
+            let signaled = p.terminationReason == .uncaughtSignal
+            // After the lines already read (same serial queue, then main)
+            self?.queue.asyncAfter(deadline: .now() + 0.05) {
+                DispatchQueue.main.async { self?.onExit?(status, signaled) }
+            }
         }
 
         try process.run()
     }
 
-    private func consume(_ data: Data, key: ObjectIdentifier) {
-        var buffer = buffers[key] ?? Data()
+    private func consume(_ data: Data) {
         buffer.append(data)
         var lines: [String] = []
         while let index = buffer.firstIndex(of: 0x0A) {
@@ -156,7 +157,6 @@ final class LineProcess {
                 lines.append(line.trimmingCharacters(in: CharacterSet(charactersIn: "\r")))
             }
         }
-        buffers[key] = buffer
         guard !lines.isEmpty else { return }
         DispatchQueue.main.async { [weak self] in
             for line in lines {
@@ -174,9 +174,10 @@ final class LineProcess {
         }
     }
 
+    /// Close stdin (the engine and the logcat wrapper quit on EOF), and
+    /// terminate the process if it is still there 2 seconds later.
     func stop() {
         guard process.isRunning else { return }
-        // Closing stdin makes the engine quit cleanly
         try? input.fileHandleForWriting.close()
         let process = self.process
         DispatchQueue.global().asyncAfter(deadline: .now() + 2) {

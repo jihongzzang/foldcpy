@@ -9,28 +9,38 @@ struct ContentView: View {
     @State private var dropTargeted = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            SidebarView()
-                .frame(width: 300)
-            Divider()
-            MainAreaView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .background(Color(nsColor: .windowBackgroundColor))
-        .overlay {
-            if dropTargeted {
-                ZStack {
-                    Color.accentColor.opacity(0.12)
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
-                        .padding(12)
-                    Label("여기에 놓으면 APK를 설치합니다", systemImage: "arrow.down.app")
-                        .font(.title2.weight(.semibold))
-                        .padding(20)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                }
-                .allowsHitTesting(false)
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                SidebarView()
+                    .frame(width: 320)
+                Hairline(vertical: true)
+                MainAreaView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            if let notice = state.notice {
+                Hairline()
+                NoticeBanner(notice: notice)
+                    .transition(.opacity)
+            }
+            Hairline()
+            BottomBar()
+        }
+        .animation(Theme.fade, value: state.notice)
+        .overlay(alignment: .bottomTrailing) {
+            actionsOverlay
+                .animation(Theme.fade, value: state.showActions)
+        }
+        .background {
+            ZStack {
+                VisualEffectBackground()
+                // Keeps the text readable over a bright desktop
+                Color(red: 0.07, green: 0.07, blue: 0.09).opacity(0.55)
+            }
+            .ignoresSafeArea()
+        }
+        .overlay {
+            dropOverlay
+                .animation(Theme.fade, value: dropTargeted)
         }
         .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted) { providers in
             handleDrop(providers)
@@ -40,6 +50,49 @@ struct ContentView: View {
         } message: {
             Text(state.errorMessage ?? "")
         }
+    }
+
+    @ViewBuilder
+    private var actionsOverlay: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottomTrailing) {
+                if state.showActions {
+                    // Click outside to close
+                    Color.black.opacity(0.18)
+                        .contentShape(Rectangle())
+                        .onTapGesture { state.closeActions() }
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                    // In a small window, the list scrolls
+                    ActionsPanel(maxHeight: geo.size.height - BottomBar.height - 20)
+                        .padding(.trailing, 12)
+                        .padding(.bottom, BottomBar.height + 8)
+                        .transition(.opacity)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .bottomTrailing)
+        }
+        .allowsHitTesting(state.showActions)
+    }
+
+    @ViewBuilder
+    private var dropOverlay: some View {
+        ZStack {
+            if dropTargeted {
+                Color.black.opacity(0.45)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                    .padding(12)
+                Label("여기에 놓으면 APK를 설치합니다", systemImage: "arrow.down.app")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 14)
+                    .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 
     private var errorPresented: Binding<Bool> {
@@ -67,294 +120,491 @@ struct ContentView: View {
     }
 }
 
+// MARK: - Notice
+
+private struct NoticeBanner: View {
+    @EnvironmentObject private var state: AppState
+    let notice: Notice
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Group {
+                switch notice.kind {
+                case .info:
+                    Image(systemName: "info.circle.fill").foregroundStyle(Theme.text2)
+                case .success:
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok)
+                case .progress:
+                    Image(systemName: "arrow.down.circle").foregroundStyle(Theme.text2)
+                case .warning:
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
+                }
+            }
+            .font(.system(size: 12))
+            .frame(width: 16)
+
+            Text(notice.text)
+                .font(Theme.small)
+                .foregroundStyle(Theme.text)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+
+            Button {
+                state.notice = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.text2)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("알림 닫기")
+            .axLabel("알림 닫기")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .background(notice.kind == .warning ? Theme.warning.opacity(0.09) : Theme.panel)
+        .accessibilityElement(children: .contain)
+        .axLabel("알림")
+    }
+}
+
+// MARK: - Bottom bar
+
+struct BottomBar: View {
+    static let height: CGFloat = 40
+
+    @EnvironmentObject private var state: AppState
+
+    var body: some View {
+        HStack(spacing: 0) {
+            statusView
+                .layoutPriority(1)
+            Spacer(minLength: 16)
+            ViewThatFits(in: .horizontal) {
+                hints(full: true)
+                hints(full: false)
+            }
+            Hairline(vertical: true)
+                .frame(height: 16)
+                .padding(.horizontal, 10)
+            primary
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .frame(height: Self.height)
+        .background(Color.black.opacity(0.16))
+    }
+
+    private var statusColor: Color {
+        switch state.statusLevel {
+        case .idle: return Theme.text3
+        case .ready: return Theme.text2
+        case .busy: return Theme.warning
+        case .running: return Theme.ok
+        case .problem: return Theme.danger
+        }
+    }
+
+    private var statusView: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(statusColor)
+                .frame(width: 7, height: 7)
+                .animation(Theme.fade, value: state.statusLevel)
+            Text(state.statusText)
+                .font(Theme.small)
+                .monospacedDigit()
+                .foregroundStyle(Theme.text2)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+        .axLabel("상태: \(state.statusText)")
+    }
+
+    private func hints(full: Bool) -> some View {
+        HStack(spacing: 4) {
+            hint(.toggleFold, title: "접기/펼치기")
+            hint(.captureCurrent, title: full ? "현재 화면 캡처" : "캡처")
+            hint(.captureAll, title: full ? "모든 기종 캡처" : "모두 캡처")
+            KeyHint(keys: ["⌘", "K"], title: "동작", enabled: true, active: state.showActions) {
+                state.toggleActions()
+            }
+            .axLabel("동작 패널")
+        }
+    }
+
+    private func hint(_ action: AppAction, title: String) -> some View {
+        KeyHint(keys: action.keys, title: title, enabled: state.isEnabled(action), active: false) {
+            state.perform(action)
+        }
+        .axLabel(action == .toggleFold ? "접기/펼치기" : state.title(action))
+    }
+
+    @ViewBuilder
+    private var primary: some View {
+        if state.running {
+            Button {
+                state.stop()
+            } label: {
+                HStack(spacing: 6) {
+                    Text("중지")
+                    Keycaps(keys: ["⌘", "."])
+                }
+            }
+            .buttonStyle(QuietButtonStyle())
+            .axLabel("중지")
+        } else {
+            Button {
+                state.submit()
+            } label: {
+                HStack(spacing: 6) {
+                    Text("시작")
+                    Text("⏎")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 4)
+                        .frame(height: 18)
+                        .background(Color.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                }
+            }
+            .buttonStyle(QuietButtonStyle(prominent: true))
+            .disabled(!state.canStart)
+            .axLabel("시작")
+        }
+    }
+}
+
+/// An action of the bottom bar: its shortcut as keycaps, and its name.
+private struct KeyHint: View {
+    let keys: [String]
+    let title: String
+    let enabled: Bool
+    let active: Bool
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Keycaps(keys: keys)
+                Text(title)
+                    .font(Theme.small)
+                    .foregroundStyle(Theme.text2)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 26)
+            .background(active || (hovered && enabled) ? Theme.control : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .opacity(enabled ? 1 : 0.42)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .onHover { hovered = $0 }
+        .animation(Theme.fade, value: hovered)
+    }
+}
+
 // MARK: - Sidebar
 
 struct SidebarView: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                DeviceSection()
-                // Above the start button: the package name is used on start
-                AppSection()
-                SessionSection()
-                PresetSection()
-                ScreenInfoCard()
-                CustomSizeSection()
+        VStack(spacing: 0) {
+            SearchRow()
+            Hairline()
+            PresetList()
+                .frame(minHeight: 118)
+            Hairline()
+            // The device list takes what remains. When a section is open
+            // in a small window, the lower part scrolls.
+            ViewThatFits(in: .vertical) {
+                lowerPart
+                ScrollView(.vertical) {
+                    lowerPart
+                }
             }
-            .padding(16)
+            .layoutPriority(1)
+        }
+    }
+
+    private var lowerPart: some View {
+        VStack(spacing: 0) {
+            ScreenReadout()
+            Hairline()
+            SidebarDisclosure(section: .custom, title: "직접 지정") {
+                customSummary
+            } content: {
+                CustomSizeForm()
+            }
+            Hairline()
+            SidebarDisclosure(section: .app, title: "앱 · 기기") {
+                appSummary
+            } content: {
+                AppDeviceForm()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var customSummary: some View {
+        if let custom = state.customScreen {
+            Text("적용됨 · \(custom.dpText)")
+                .foregroundStyle(Theme.accent)
+        } else if case .valid(let screen, _) = state.customSize {
+            Text("\(screen.dpText) · \(String(screen.dpi))dpi")
+        }
+    }
+
+    @ViewBuilder
+    private var appSummary: some View {
+        if !state.hasReadyDevice {
+            Text(state.emulatorStarting ? "에뮬레이터 켜는 중" : "기기 연결 필요")
+                .foregroundStyle(Theme.warning)
+        } else {
+            let package = state.packageName.trimmingCharacters(in: .whitespaces)
+            Text(package.isEmpty ? "홈 화면으로 시작" : package)
+                .truncationMode(.head)
         }
     }
 }
 
-private struct SectionTitle: View {
-    let text: String
-
-    init(_ text: String) {
-        self.text = text
-    }
-
-    var body: some View {
-        Text(text)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.secondary)
-    }
-}
-
-private struct DeviceSection: View {
-    @EnvironmentObject private var state: AppState
-
-    private var hasReadyDevice: Bool {
-        state.devices.contains { $0.isReady }
-    }
-
-    private var hasUnauthorized: Bool {
-        state.devices.contains { $0.state == "unauthorized" }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionTitle("연결된 기기")
-            HStack(spacing: 6) {
-                Picker("기기", selection: $state.selectedSerial) {
-                    if state.devices.isEmpty {
-                        Text("기기 없음").tag(String?.none)
-                    }
-                    ForEach(state.devices) { device in
-                        Text(device.title).tag(String?.some(device.serial))
-                    }
-                }
-                .labelsHidden()
-                .disabled(state.running || state.devices.isEmpty)
-
-                Button {
-                    Task { await state.refreshDevices() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .help("기기 목록 새로고침")
-                .accessibilityLabel("기기 목록 새로고침")
-            }
-
-            if !hasReadyDevice {
-                Text(hasUnauthorized
-                     ? "폰 화면에 뜬 ‘USB 디버깅 허용’ 창에서 허용을 누른 뒤 새로고침하세요."
-                     : "안드로이드 폰을 USB로 연결하고 개발자 옵션에서 USB 디버깅을 켠 뒤 새로고침하세요. 폰이 없으면 에뮬레이터를 켜면 됩니다.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if state.emulatorStarting {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("에뮬레이터를 켜는 중…")
-                            .font(.callout)
-                    }
-                } else if state.avds.count == 1, let avd = state.avds.first {
-                    Button("에뮬레이터 켜기 (\(avd))") {
-                        state.startEmulator(avd)
-                    }
-                } else if !state.avds.isEmpty {
-                    Menu("에뮬레이터 켜기") {
-                        ForEach(state.avds, id: \.self) { avd in
-                            Button(avd) { state.startEmulator(avd) }
-                        }
-                    }
-                    .fixedSize()
-                }
-            }
-        }
-    }
-}
-
-private struct SessionSection: View {
+private struct SearchRow: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if state.running {
-                Button {
-                    state.stop()
-                } label: {
-                    Label("중지", systemImage: "stop.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .controlSize(.large)
-                .keyboardShortcut(".", modifiers: .command)
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Theme.text3)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            CommandField(
+                text: $state.searchText,
+                placeholder: "기종 검색…",
+                label: "기종 검색",
+                focusOnAppear: true,
+                onMove: { state.moveSelection($0) },
+                onSubmit: { state.submit() },
+                onCancel: { state.searchText = "" },
+                onCreate: { state.searchField = $0 }
+            )
+            if state.searchText.isEmpty {
+                Keycaps(keys: ["⌘", "F"])
             } else {
                 Button {
-                    state.start()
+                    state.searchText = ""
+                    state.focusSearch()
                 } label: {
-                    Label("시작", systemImage: "play.fill")
-                        .frame(maxWidth: .infinity)
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.text3)
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
                 }
-                .controlSize(.large)
-                .buttonStyle(.borderedProminent)
-                .disabled(!state.canStart)
-                .keyboardShortcut(.defaultAction)
-            }
-
-            if !state.status.isEmpty {
-                HStack(alignment: .top, spacing: 6) {
-                    if state.running && !state.ready {
-                        ProgressView().controlSize(.small)
-                    }
-                    Text(state.status)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                .buttonStyle(.plain)
+                .help("검색어 지우기")
+                .axLabel("검색어 지우기")
             }
         }
+        .padding(.leading, 14)
+        .padding(.trailing, 12)
+        .frame(height: 44)
     }
 }
 
-private struct PresetSection: View {
+private struct PresetList: View {
     @EnvironmentObject private var state: AppState
 
-    private var busy: Bool { state.captureProgress != nil }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionTitle("폴드 기종")
+        let results = state.filteredPresets
+        let target = state.enterTarget
 
-            VStack(spacing: 0) {
-                ForEach(state.presets) { preset in
-                    PresetRow(
-                        preset: preset,
-                        selected: state.customScreen == nil && preset.id == state.selectedPresetID
-                    ) {
-                        state.select(preset)
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text("폴드 기종")
+                        Spacer(minLength: 0)
+                        Text(state.cover ? "접힘 화면 크기" : "펼침 화면 크기")
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.text3)
+                    .padding(.horizontal, 8)
+                    .frame(height: 22)
+
+                    if results.isEmpty {
+                        Text(state.presets.isEmpty
+                             ? "기종 목록을 읽지 못했습니다."
+                             : "‘\(state.searchText)’에 맞는 기종이 없습니다.")
+                            .font(Theme.small)
+                            .foregroundStyle(Theme.text3)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 8)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    ForEach(results) { preset in
+                        PresetRow(
+                            preset: preset,
+                            cover: state.cover,
+                            selected: state.customScreen == nil && preset.id == state.selectedPresetID,
+                            pending: preset.id == target?.id
+                        ) {
+                            state.select(preset)
+                        }
+                        .id(preset.id)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+            }
+            .disabled(state.busy)
+            .onChange(of: state.selectedPresetID) { id in
+                if let id {
+                    withAnimation(Theme.fade) {
+                        proxy.scrollTo(id)
                     }
                 }
             }
-            .padding(4)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
-            .disabled(busy)
-
-            Picker("접힘 상태", selection: Binding(
-                get: { state.cover },
-                set: { state.setCover($0) }
-            )) {
-                Text("펼침 (메인)").tag(false)
-                Text("접힘 (커버)").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .disabled(busy || state.selectedPreset == nil)
         }
     }
 }
 
 private struct PresetRow: View {
     let preset: Preset
+    let cover: Bool
     let selected: Bool
+    /// Return switches to this device (first search result)
+    let pending: Bool
     let action: () -> Void
+    @State private var hovered = false
 
     var body: some View {
+        let screen = preset.screen(cover: cover)
+
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(preset.label)
-                        .font(.body.weight(selected ? .semibold : .regular))
-                    if !preset.verified {
-                        Text("추정")
-                            .font(.caption2)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .overlay(Capsule().strokeBorder(selected ? Color.white.opacity(0.7) : Color.secondary.opacity(0.5)))
-                            .foregroundStyle(selected ? Color.white.opacity(0.9) : Color.secondary)
-                            .help("이 기종의 화면 밀도(dpi)는 공식 값이 아니라 추정치입니다. dp 크기가 실제 기기와 조금 다를 수 있습니다.")
-                    }
-                    Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                Image(systemName: cover ? "rectangle.portrait" : "rectangle.split.2x1")
+                    .font(.system(size: 13))
+                    .foregroundStyle(selected ? Theme.text : Theme.text3)
+                    .frame(width: 20)
+                Text(preset.label)
+                    .font(.system(size: 13, weight: selected ? .medium : .regular))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .fixedSize()
+                if !preset.verified {
+                    Text("추정")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Theme.text3)
+                        .padding(.horizontal, 4)
+                        .frame(height: 15)
+                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.18)))
+                        .help("이 기종의 화면 밀도(dpi)는 공식 값이 아니라 추정치입니다. dp 크기가 실제 기기와 조금 다를 수 있습니다.")
                 }
-                Text("메인 \(preset.main.pixelText) · 커버 \(preset.cover.pixelText)")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(selected ? Color.white.opacity(0.85) : Color.secondary)
+                Spacer(minLength: 4)
+                if pending {
+                    Keycaps(keys: ["⏎"])
+                }
+                Text(screen.dpText)
+                    .font(Theme.digits)
+                    .foregroundStyle(selected ? Theme.text2 : Theme.text3)
+                    .lineLimit(1)
+                    .fixedSize()
             }
-            .foregroundStyle(selected ? Color.white : Color.primary)
             .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(selected ? Color.accentColor : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+            .frame(height: 36)
+            .background(background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(preset.label)
+        .onHover { hovered = $0 }
+        .animation(Theme.fade, value: hovered)
+        .animation(Theme.fade, value: selected)
+        .help("메인 \(preset.main.pixelText) px · 커버 \(preset.cover.pixelText) px")
+        .axLabel(preset.label)
+        .accessibilityValue("\(screen.dpText)\(preset.verified ? "" : ", 추정")")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
-}
 
-struct SizeClassBadge: View {
-    let sizeClass: SizeClass
-
-    private var color: Color {
-        switch sizeClass {
-        case .compact: return .blue
-        case .medium: return .orange
-        case .expanded: return .green
+    private var background: Color {
+        if selected {
+            return Theme.selected
         }
-    }
-
-    var body: some View {
-        Text(sizeClass.rawValue)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .foregroundStyle(.white)
-            .background(color, in: Capsule())
+        return hovered || pending ? Theme.hover : Color.clear
     }
 }
 
-private struct ScreenInfoCard: View {
+/// Fold switch and the readout of the current screen.
+private struct ScreenReadout: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionTitle("현재 화면")
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Segmented(
+                    items: [(false, "펼침 (메인)"), (true, "접힘 (커버)")],
+                    selection: state.customScreen == nil ? state.cover : nil,
+                    fill: true,
+                    label: "접힘 상태"
+                ) { value in
+                    state.setCover(value)
+                }
+                .disabled(state.busy || state.selectedPreset == nil)
+                Keycaps(keys: ["⌘", "U"])
+            }
+
             if let screen = state.currentScreen {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(title)
-                        .font(.body.weight(.semibold))
-                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 5) {
-                        GridRow {
-                            label("픽셀")
-                            Text("\(screen.pixelText) px").monospacedDigit()
-                        }
-                        GridRow {
-                            label("dp")
-                            Text("\(screen.dpWidth)×\(screen.dpHeight) dp").monospacedDigit()
-                        }
-                        GridRow {
-                            label("밀도")
-                            Text("\(screen.dpi) dpi").monospacedDigit()
-                        }
-                        GridRow {
-                            label("너비")
-                            SizeClassBadge(sizeClass: SizeClass.width(dp: screen.dpWidth))
-                        }
-                        GridRow {
-                            label("높이")
-                            SizeClassBadge(sizeClass: SizeClass.height(dp: screen.dpHeight))
-                        }
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("현재 화면")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Theme.text3)
+                        Spacer(minLength: 4)
+                        Text(title)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Theme.text2)
+                            .lineLimit(1)
                     }
-                    Text("너비·높이는 Window Size Class입니다.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    HStack(alignment: .top, spacing: 0) {
+                        stat("픽셀", screen.pixelText, unit: "px")
+                        stat("dp", screen.dpPlainText, unit: "dp")
+                        stat("밀도", String(screen.dpi), unit: "dpi")
+                            .frame(width: 62, alignment: .leading)
+                    }
+                    HStack(spacing: 6) {
+                        sizeClass("너비", screen.widthClass)
+                        sizeClass("높이", screen.heightClass)
+                        Spacer(minLength: 0)
+                    }
+                    .help("Android Window Size Class입니다. 너비 600·840dp, 높이 480·900dp가 경계입니다.")
+                    if let video = state.videoDownscaled {
+                        DownscaleNote(text: "영상 축소됨 \(Int(video.width))×\(Int(video.height))")
+                    }
                 }
-                .padding(12)
+                .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
+                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline))
+                .accessibilityElement(children: .combine)
+                .axLabel("현재 화면")
+                .accessibilityValue("\(title), \(screen.pixelText) px, \(screen.dpPlainText) dp, \(String(screen.dpi)) dpi, "
+                    + "너비 \(screen.widthClass.rawValue), 높이 \(screen.heightClass.rawValue)"
+                    + (state.videoDownscaled.map { ", 영상 축소됨 \(Int($0.width))×\(Int($0.height))" } ?? ""))
             } else {
                 Text("기종을 고르면 화면 크기가 표시됩니다.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.small)
+                    .foregroundStyle(Theme.text3)
             }
         }
+        .padding(12)
     }
 
     private var title: String {
@@ -365,19 +615,121 @@ private struct ScreenInfoCard: View {
         return "\(name) · \(state.cover ? "접힘" : "펼침")"
     }
 
-    private func label(_ text: String) -> some View {
-        Text(text)
-            .foregroundStyle(.secondary)
-            .gridColumnAlignment(.leading)
+    private func stat(_ label: String, _ value: String, unit: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.text3)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(value)
+                    .font(.system(size: 13, weight: .medium).monospacedDigit())
+                    .foregroundStyle(Theme.text)
+                Text(unit)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.text3)
+            }
+            .lineLimit(1)
+            .fixedSize()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func sizeClass(_ label: String, _ value: SizeClass) -> some View {
+        HStack(spacing: 5) {
+            Text(label)
+                .font(Theme.caption)
+                .foregroundStyle(Theme.text3)
+            SizeClassBadge(sizeClass: value)
+        }
     }
 }
 
-private struct CustomSizeSection: View {
+/// The video is smaller than the display.
+struct DownscaleNote: View {
+    let text: String
+
+    static let help = "이 기기의 영상 인코더가 이 화면 크기를 그대로 보내지 못해 영상만 줄여서 받았습니다. "
+        + "기기 안의 화면 크기와 밀도는 그대로이므로 앱 레이아웃은 정확하고, 이미지 해상도만 낮습니다."
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "arrow.down.right.and.arrow.up.left")
+                .font(.system(size: 9, weight: .semibold))
+            Text(text)
+                .font(Theme.digits)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .foregroundStyle(Theme.warning)
+        .help(Self.help)
+        .accessibilityElement(children: .combine)
+        .axLabel(text)
+        .accessibilityHint(Self.help)
+    }
+}
+
+/// Collapsible part of the sidebar. Only one is open at a time, so that the
+/// device list keeps its room.
+private struct SidebarDisclosure<Summary: View, Content: View>: View {
+    @EnvironmentObject private var state: AppState
+    let section: SidebarSection
+    let title: String
+    @ViewBuilder let summary: () -> Summary
+    @ViewBuilder let content: () -> Content
+    @State private var hovered = false
+
+    var body: some View {
+        let expanded = state.expandedSection == section
+
+        VStack(spacing: 0) {
+            Button {
+                withAnimation(Theme.fade) {
+                    state.expandedSection = expanded ? nil : section
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Theme.text3)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .frame(width: 12)
+                    Text(title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.text2)
+                        .lineLimit(1)
+                        .fixedSize()
+                    Spacer(minLength: 12)
+                    if !expanded {
+                        summary()
+                            .font(Theme.digits)
+                            .foregroundStyle(Theme.text3)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 34)
+                .background(hovered ? Theme.hover : Color.clear)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hovered = $0 }
+            .axLabel("\(title) \(expanded ? "접기" : "펼치기")")
+
+            if expanded {
+                content()
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 12)
+                    .transition(.opacity)
+            }
+        }
+    }
+}
+
+private struct CustomSizeForm: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionTitle("크기 직접 지정")
             HStack(alignment: .bottom, spacing: 8) {
                 field("너비 dp", text: $state.customWidthDp)
                 field("높이 dp", text: $state.customHeightDp)
@@ -385,219 +737,422 @@ private struct CustomSizeSection: View {
                 Button("적용") {
                     state.applyCustom()
                 }
+                .buttonStyle(QuietButtonStyle())
+                .disabled(!canApply)
+                .axLabel("직접 지정 적용")
             }
-            .disabled(!state.running || state.captureProgress != nil)
+            message
+                .font(Theme.caption)
+                .monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
 
-            if !state.running {
-                Text("시작한 뒤에 쓸 수 있습니다.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+    private var canApply: Bool {
+        if case .valid = state.customSize {
+            return state.running && !state.busy
+        }
+        return false
+    }
+
+    @ViewBuilder
+    private var message: some View {
+        switch state.customSize {
+        case .invalid(let text):
+            Text(text)
+                .foregroundStyle(Theme.warning)
+        case .valid(let screen, let exact):
+            VStack(alignment: .leading, spacing: 3) {
+                if exact {
+                    Text("\(screen.pixelText) px로 만듭니다.")
+                        .foregroundStyle(Theme.text3)
+                } else {
+                    Text("이 밀도에서는 딱 맞는 크기가 없어 \(screen.dpPlainText) dp(\(screen.pixelText) px)로 만듭니다.")
+                        .foregroundStyle(Theme.warning)
+                }
+                if !state.running {
+                    Text("시작한 뒤에 쓸 수 있습니다.")
+                        .foregroundStyle(Theme.text3)
+                }
             }
         }
     }
 
     private func field(_ title: String, text: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            TextField(title, text: text)
-                .textFieldStyle(.roundedBorder)
-                .monospacedDigit()
-                .onSubmit { state.applyCustom() }
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.text3)
+            DarkField(placeholder: "", text: text, monospaced: true, label: title) {
+                state.applyCustom()
+            }
         }
     }
 }
 
-private struct AppSection: View {
+private struct AppDeviceForm: View {
     @EnvironmentObject private var state: AppState
 
+    private var hasUnauthorized: Bool {
+        state.devices.contains { $0.state == "unauthorized" }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionTitle("앱")
-            TextField("패키지 이름 (예: com.example.app)", text: $state.packageName)
-                .textFieldStyle(.roundedBorder)
-                .autocorrectionDisabled()
-            Text("시작을 누르면 이 앱을 자동으로 엽니다. 비워 두면 홈 화면이 뜹니다.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                caption("연결된 기기")
+                HStack(spacing: 6) {
+                    Menu {
+                        ForEach(state.devices) { device in
+                            Button(device.title) {
+                                state.selectedSerial = device.serial
+                            }
+                        }
+                    } label: {
+                        Text(state.selectedDevice?.title ?? "기기 없음")
+                            .font(Theme.small)
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .padding(.horizontal, 8)
+                    .frame(height: 26)
+                    .frame(maxWidth: .infinity)
+                    .background(Theme.control, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.hairline))
+                    .disabled(state.running || state.devices.isEmpty)
+                    .axLabel("연결된 기기")
+
+                    IconButton(symbol: "arrow.clockwise", label: "기기 목록 새로고침") {
+                        Task { await state.refreshDevices() }
+                    }
+                    .disabled(state.running)
+                }
+            }
+
+            if !state.hasReadyDevice {
+                Text(hasUnauthorized
+                     ? "폰 화면에 뜬 ‘USB 디버깅 허용’ 창에서 허용을 누른 뒤 새로고침하세요."
+                     : "안드로이드 폰을 USB로 연결하고 개발자 옵션에서 USB 디버깅을 켠 뒤 새로고침하세요. 폰이 없으면 에뮬레이터를 켜면 됩니다.")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.text2)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if state.emulatorStarting {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("에뮬레이터를 켜는 중…")
+                            .font(Theme.small)
+                            .foregroundStyle(Theme.text2)
+                    }
+                } else if state.avds.count == 1, let avd = state.avds.first {
+                    Button("에뮬레이터 켜기 (\(avd))") {
+                        state.startEmulator(avd)
+                    }
+                    .buttonStyle(QuietButtonStyle())
+                    .axLabel("에뮬레이터 켜기")
+                } else if !state.avds.isEmpty {
+                    Menu("에뮬레이터 켜기") {
+                        ForEach(state.avds, id: \.self) { avd in
+                            Button(avd) { state.startEmulator(avd) }
+                        }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .axLabel("에뮬레이터 켜기")
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                caption("앱 패키지 이름")
+                DarkField(placeholder: "예: com.example.app", text: $state.packageName, label: "앱 패키지 이름") {
+                    state.submit()
+                }
+                Text("시작하면 이 앱을 엽니다. 비워 두면 홈 화면이 뜹니다.")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             HStack(spacing: 8) {
                 Button("APK 설치…") {
                     state.chooseAPK()
                 }
+                .buttonStyle(QuietButtonStyle())
                 .disabled(state.selectedDevice?.isReady != true)
+                .axLabel("APK 설치")
                 Text("창에 끌어다 놓아도 됩니다.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.text3)
             }
         }
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10))
+            .foregroundStyle(Theme.text3)
     }
 }
 
 // MARK: - Main area
 
-private enum MainTab: String, CaseIterable, Identifiable {
-    case compare = "비교"
-    case log = "로그"
-
-    var id: String { rawValue }
-}
-
 struct MainAreaView: View {
-    @State private var tab: MainTab = .compare
+    @EnvironmentObject private var state: AppState
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("보기", selection: $tab) {
-                ForEach(MainTab.allCases) { tab in
-                    Text(tab.rawValue).tag(tab)
+            HStack(spacing: 8) {
+                Segmented(
+                    items: [(MainTab.compare, "비교"), (MainTab.log, "로그")],
+                    selection: state.mainTab,
+                    label: "보기"
+                ) { tab in
+                    state.mainTab = tab
+                }
+                switch state.mainTab {
+                case .compare:
+                    CompareToolbar()
+                case .log:
+                    LogToolbar()
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 200)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
+            .frame(height: 44)
 
-            Divider()
+            Hairline()
 
-            switch tab {
-            case .compare:
-                CompareView()
-            case .log:
-                LogView()
+            ZStack {
+                switch state.mainTab {
+                case .compare:
+                    CompareView()
+                        .transition(.opacity)
+                case .log:
+                    LogView()
+                        .transition(.opacity)
+                }
             }
+            .animation(Theme.fade, value: state.mainTab)
         }
     }
 }
 
 // MARK: - Compare
 
-struct CompareView: View {
+private struct CompareToolbar: View {
     @EnvironmentObject private var state: AppState
 
-    private var busy: Bool { state.captureProgress != nil }
-
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Button {
-                    state.captureCurrent()
-                } label: {
-                    Label("현재 화면 캡처", systemImage: "camera")
-                }
-                .disabled(!state.ready || busy)
+        Spacer(minLength: 8)
 
-                Button {
-                    state.captureAll()
-                } label: {
-                    Label("모든 기종 캡처", systemImage: "rectangle.stack")
-                }
-                .disabled(!state.ready || busy)
-
-                if let progress = state.captureProgress {
-                    ProgressView().controlSize(.small)
-                    Text(progress)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Button("취소") {
-                        state.cancelCapture()
-                    }
-                }
-
-                Spacer(minLength: 8)
-
-                Button("폴더 열기") {
-                    state.revealCaptures()
-                }
-                .disabled(state.captures.isEmpty)
-
-                Button("비우기") {
-                    state.clearCaptures()
-                }
-                .disabled(state.captures.isEmpty || busy)
-                .help("목록만 비웁니다. 저장된 PNG 파일은 지우지 않습니다.")
-            }
-            .labelStyle(.titleAndIcon)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-
-            Divider()
-
-            if state.captures.isEmpty {
-                emptyState
-            } else {
-                GalleryView(captures: state.captures)
-            }
+        Button {
+            state.captureCurrent()
+        } label: {
+            Label("현재 화면 캡처", systemImage: "camera")
         }
-    }
+        .buttonStyle(QuietButtonStyle())
+        .disabled(!state.canCapture)
+        .help("지금 폰 화면 창에 보이는 화면 한 장을 추가합니다 (⌘⇧C)")
+        .axLabel("현재 화면 캡처")
 
-    private var emptyState: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "rectangle.split.2x1")
-                .font(.system(size: 44, weight: .light))
-                .foregroundStyle(.tertiary)
-            Text("캡처한 화면이 여기에 같은 배율로 나란히 놓입니다")
-                .font(.title3.weight(.semibold))
-            VStack(alignment: .leading, spacing: 8) {
-                hint("camera", "현재 화면 캡처", "지금 폰 화면 창에 보이는 화면 한 장을 추가합니다.")
-                hint("rectangle.stack", "모든 기종 캡처", "모든 폴드 기종을 펼침·접힘으로 차례로 바꿔 가며 같은 앱 화면을 한 번에 찍습니다.")
-            }
-            Text(state.ready
-                 ? "폰 화면 창에서 확인할 앱 화면을 띄운 뒤 캡처하세요."
-                 : "먼저 왼쪽에서 기종을 고르고 시작을 누르세요.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+        Button {
+            state.captureAll()
+        } label: {
+            Label("모든 기종 캡처", systemImage: "rectangle.stack")
         }
-        .multilineTextAlignment(.center)
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
+        .buttonStyle(QuietButtonStyle())
+        .disabled(!state.canCapture)
+        .help("모든 기종을 펼침·접힘으로 바꿔 가며 찍습니다. \(state.captureAllEstimate) 걸립니다 (⌘⇧A)")
+        .axLabel("모든 기종 캡처")
 
-    private func hint(_ symbol: String, _ title: String, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: symbol)
-                .frame(width: 20)
-                .foregroundStyle(.secondary)
-            (Text(title).fontWeight(.semibold) + Text("  " + text).foregroundColor(.secondary))
-                .font(.callout)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+        IconButton(symbol: "minus", label: "캡처 작게 보기 (⌘−)") {
+            state.zoomGallery(-1)
         }
-        .frame(maxWidth: 460, alignment: .leading)
+        .disabled(!state.canZoomGallery(-1))
+
+        IconButton(symbol: "plus", label: "캡처 크게 보기 (⌘+)") {
+            state.zoomGallery(1)
+        }
+        .disabled(!state.canZoomGallery(1))
+
+        IconButton(symbol: "folder", label: "캡처 폴더 열기") {
+            state.revealCaptures()
+        }
+        .disabled(state.captures.isEmpty)
+
+        IconButton(symbol: "trash", label: "캡처 목록 비우기 (저장된 PNG 파일은 지우지 않습니다)") {
+            state.clearCaptures()
+        }
+        .disabled(state.captures.isEmpty || state.busy)
     }
 }
 
-/// All captures are drawn at the same pixels-to-points scale, so that a wide
-/// screen really looks wider than a narrow one.
+struct CompareView: View {
+    @EnvironmentObject private var state: AppState
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let progress = state.captureProgress {
+                CaptureProgressRow(progress: progress)
+                    .transition(.opacity)
+                Hairline()
+            }
+            if state.captures.isEmpty {
+                emptyState
+            } else {
+                GalleryView(captures: state.captures, zoom: state.galleryZoom)
+            }
+        }
+        .animation(Theme.fade, value: state.busy)
+        .animation(Theme.fade, value: state.captures.count)
+        .animation(Theme.fade, value: state.galleryZoom)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "rectangle.split.3x1")
+                .font(.system(size: 34, weight: .light))
+                .foregroundStyle(Theme.text3)
+                .accessibilityHidden(true)
+            VStack(spacing: 6) {
+                Text("캡처한 화면이 같은 배율로 나란히 놓입니다")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text(state.ready
+                     ? "폰 화면 창에서 확인할 앱 화면을 띄운 뒤 캡처하세요."
+                     : "먼저 왼쪽에서 기종을 고르고 ⏎ 로 시작하세요.")
+                    .font(Theme.small)
+                    .foregroundStyle(Theme.text2)
+            }
+            VStack(spacing: 0) {
+                hint(["⌘", "⇧", "C"], "현재 화면 캡처", "지금 폰 화면 창에 보이는 화면 한 장을 추가합니다.")
+                Hairline()
+                hint(["⌘", "⇧", "A"], "모든 기종 캡처",
+                     "모든 기종을 펼침·접힘으로 바꿔 가며 찍습니다. \(state.captureAllEstimate) 걸립니다.")
+            }
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline))
+            .frame(maxWidth: 460)
+            Text("PNG 파일은 그림 › Foldcpy 폴더에 저장됩니다.")
+                .font(Theme.caption)
+                .foregroundStyle(Theme.text3)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func hint(_ keys: [String], _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Keycaps(keys: keys)
+                .frame(width: 64, alignment: .leading)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.text)
+                Text(text)
+                    .font(Theme.small)
+                    .foregroundStyle(Theme.text2)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+    }
+}
+
+private struct CaptureProgressRow: View {
+    @EnvironmentObject private var state: AppState
+    let progress: CaptureProgress
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let fraction = progress.fraction {
+                ProgressView(value: fraction)
+                    .progressViewStyle(.linear)
+                    .tint(Theme.accent)
+                    .frame(width: 120)
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(headline)
+                    .font(Theme.small)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                Text(progress.total > 0
+                     ? "화면을 바꿀 때마다 새 레이아웃이 그려지고 스크롤 막대가 사라질 때까지 3초쯤 기다렸다가 찍습니다."
+                     : "방금 바뀐 화면이 다 그려질 때까지 잠깐 기다렸다가 찍습니다.")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button("취소") {
+                state.cancelCapture()
+            }
+            .buttonStyle(QuietButtonStyle())
+            .axLabel("캡처 취소")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Theme.panel)
+    }
+
+    private var headline: String {
+        var text = progress.title
+        if progress.total > 0 {
+            text += "  \(progress.done)/\(progress.total)"
+        }
+        if let remaining = progress.remainingText {
+            text += " · \(remaining)"
+        }
+        return text
+    }
+}
+
+/// All captures are drawn at the same display-pixels-to-points scale, so that
+/// a wide screen really looks wider than a narrow one. The scale comes from
+/// the size of the display, not of the image: a capture whose video was
+/// scaled down by the device is drawn as large as it would be at full size.
 private struct GalleryView: View {
     let captures: [Capture]
+    let zoom: Double
 
-    private let captionHeight: CGFloat = 78
+    private let captionHeight: CGFloat = 86
     private let padding: CGFloat = 20
+    private static let endID = "gallery-end"
 
     var body: some View {
         GeometryReader { geo in
-            let tallest = captures.map(\.pixelSize.height).max() ?? 1
+            let tallest = captures.map(\.displaySize.height).max() ?? 1
             // Keep room for the caption and the horizontal scroller
-            let available = max(geo.size.height - captionHeight - padding * 2 - 8, 80)
-            let scale = min(available / max(tallest, 1), 1)
+            let available = max(geo.size.height - captionHeight - padding * 2 - 16, 80)
+            let scale = min(available / max(tallest, 1), 1) * zoom
 
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
-                    HStack(alignment: .top, spacing: 24) {
+                    HStack(alignment: .top, spacing: 20) {
                         ForEach(captures) { capture in
                             CaptureCard(capture: capture, scale: scale, imageAreaHeight: tallest * scale,
                                         captionHeight: captionHeight)
                                 .id(capture.id)
+                                .transition(.opacity)
                         }
+                        Color.clear
+                            .frame(width: 1, height: 1)
+                            .id(Self.endID)
                     }
                     .padding(padding)
                 }
                 .onChange(of: captures.count) { _ in
-                    if let last = captures.last {
-                        withAnimation { proxy.scrollTo(last.id, anchor: .trailing) }
+                    // After the new card is laid out
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        withAnimation(Theme.fade) { proxy.scrollTo(Self.endID, anchor: .trailing) }
                     }
                 }
             }
@@ -610,12 +1165,14 @@ private struct CaptureCard: View {
     let scale: CGFloat
     let imageAreaHeight: CGFloat
     let captionHeight: CGFloat
+    @State private var hovered = false
 
     var body: some View {
-        let width = capture.pixelSize.width * scale
-        let height = capture.pixelSize.height * scale
+        let width = capture.displaySize.width * scale
+        let height = capture.displaySize.height * scale
+        let screen = capture.screen
 
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             Button {
                 NSWorkspace.shared.open(capture.url)
             } label: {
@@ -623,59 +1180,121 @@ private struct CaptureCard: View {
                     .resizable()
                     .interpolation(.high)
                     .frame(width: width, height: height)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)))
-                    .shadow(color: .black.opacity(0.15), radius: 4, y: 1)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color.white.opacity(hovered ? 0.32 : 0.14)))
             }
             .buttonStyle(.plain)
+            .onHover { hovered = $0 }
+            .animation(Theme.fade, value: hovered)
             .help("클릭하면 PNG 파일을 엽니다")
-            .accessibilityLabel("\(capture.deviceLabel) \(capture.stateLabel) 캡처 열기")
-            .frame(height: imageAreaHeight, alignment: .top)
+            .axLabel("\(capture.deviceLabel) \(capture.stateLabel) 캡처 열기")
+            .frame(height: imageAreaHeight, alignment: .bottom)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(capture.deviceLabel)
-                    .font(.callout.weight(.semibold))
-                    .lineLimit(1)
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(capture.deviceLabel)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.text)
                     Text(capture.stateLabel)
-                        .font(.callout)
-                        .lineLimit(1)
-                    SizeClassBadge(sizeClass: SizeClass.width(dp: capture.screen.dpWidth))
+                        .font(Theme.small)
+                        .foregroundStyle(Theme.text2)
                 }
-                Text("\(capture.screen.pixelText) px")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                Text("\(capture.screen.dpWidth)×\(capture.screen.dpHeight) dp")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                .lineLimit(1)
+                Text("\(screen.pixelText) px · \(screen.dpPlainText) dp")
+                    .font(Theme.digits)
+                    .foregroundStyle(Theme.text2)
+                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    SizeClassBadge(sizeClass: screen.widthClass)
+                        .help("너비 Window Size Class")
+                    SizeClassBadge(sizeClass: screen.heightClass)
+                        .help("높이 Window Size Class")
+                    Text("너비 · 높이")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.text3)
+                }
+                if capture.isDownscaled {
+                    DownscaleNote(text: "영상 축소됨 \(capture.imagePixelText)")
+                }
             }
             .fixedSize(horizontal: true, vertical: false)
             .frame(height: captionHeight, alignment: .top)
+            .accessibilityElement(children: .combine)
+            .axLabel("\(capture.deviceLabel) \(capture.stateLabel)")
+            .accessibilityValue("\(screen.pixelText) px, \(screen.dpPlainText) dp, "
+                + "너비 \(screen.widthClass.rawValue), 높이 \(screen.heightClass.rawValue)"
+                + (capture.isDownscaled ? ", 영상 축소됨 \(capture.imagePixelText)" : ""))
         }
         // The caption may be wider than a narrow cover screen
-        .frame(minWidth: max(width, 150), alignment: .leading)
+        .frame(minWidth: max(width, 184), alignment: .leading)
     }
 }
 
 // MARK: - Logs
 
-private enum LogSource: String, CaseIterable, Identifiable {
-    case logcat = "Logcat"
-    case engine = "엔진"
+enum LogSource: Hashable {
+    case logcat
+    case engine
+}
 
-    var id: String { rawValue }
+/// The log selection is shared by the toolbar and the list.
+final class LogSettings: ObservableObject {
+    static let shared = LogSettings()
+
+    @Published var source: LogSource = .logcat
+    @Published var filter = ""
+}
+
+private struct LogToolbar: View {
+    @EnvironmentObject private var state: AppState
+    @ObservedObject private var settings = LogSettings.shared
+
+    var body: some View {
+        Hairline(vertical: true)
+            .frame(height: 16)
+            .padding(.horizontal, 2)
+
+        Segmented(
+            items: [(LogSource.logcat, "Logcat"), (LogSource.engine, "엔진")],
+            selection: settings.source,
+            label: "로그 종류"
+        ) { source in
+            settings.source = source
+        }
+
+        if settings.source == .logcat {
+            Button {
+                state.toggleLogcat()
+            } label: {
+                Label(state.logcatRunning ? "중지" : "시작",
+                      systemImage: state.logcatRunning ? "pause.fill" : "play.fill")
+            }
+            .buttonStyle(QuietButtonStyle())
+            .disabled(!state.isEnabled(.toggleLogcat))
+            .help("⌘L")
+            .axLabel(state.logcatRunning ? "Logcat 중지" : "Logcat 시작")
+
+            IconButton(symbol: "trash", label: "Logcat 지우기") {
+                state.clearLogcat()
+            }
+            .disabled(state.logcatLines.isEmpty)
+        }
+
+        DarkField(placeholder: "필터 (포함하는 글자)", text: $settings.filter, label: "로그 필터")
+            .frame(minWidth: 100, maxWidth: 260)
+
+        Spacer(minLength: 0)
+    }
 }
 
 struct LogView: View {
     @EnvironmentObject private var state: AppState
-    @State private var source: LogSource = .logcat
-    @State private var filter = ""
+    @ObservedObject private var settings = LogSettings.shared
 
     private var lines: [String] {
-        let all = source == .logcat ? state.logcatLines : state.engineLines
-        let needle = filter.trimmingCharacters(in: .whitespaces)
+        let all = settings.source == .logcat ? state.logcatLines : state.engineLines
+        let needle = settings.filter.trimmingCharacters(in: .whitespaces)
         guard !needle.isEmpty else { return all }
         return all.filter { $0.range(of: needle, options: .caseInsensitive) != nil }
     }
@@ -683,73 +1302,41 @@ struct LogView: View {
     var body: some View {
         let lines = self.lines
 
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Picker("로그 종류", selection: $source) {
-                    ForEach(LogSource.allCases) { source in
-                        Text(source.rawValue).tag(source)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 150)
-
-                if source == .logcat {
-                    Button {
-                        state.toggleLogcat()
-                    } label: {
-                        Label(state.logcatRunning ? "중지" : "시작",
-                              systemImage: state.logcatRunning ? "pause.fill" : "play.fill")
-                    }
-                    .accessibilityLabel(state.logcatRunning ? "Logcat 중지" : "Logcat 시작")
-
-                    Button("지우기") {
-                        state.clearLogcat()
-                    }
-                    .disabled(state.logcatLines.isEmpty)
-                }
-
-                TextField("필터 (포함하는 글자)", text: $filter)
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled()
-                    .frame(minWidth: 120, maxWidth: 280)
-
-                Spacer(minLength: 8)
-
-                Text("\(lines.count)줄")
-                    .font(.callout)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            .labelStyle(.titleAndIcon)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-
-            Divider()
-
+        ZStack(alignment: .bottomTrailing) {
             if lines.isEmpty {
                 Text(emptyText)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.small)
+                    .foregroundStyle(Theme.text2)
+                    .lineSpacing(3)
                     .multilineTextAlignment(.center)
                     .padding(32)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(nsColor: .textBackgroundColor))
             } else {
                 LogLinesView(lines: lines)
             }
+            Text("\(String(lines.count))줄")
+                .font(Theme.digits)
+                .foregroundStyle(Theme.text2)
+                .padding(.horizontal, 7)
+                .frame(height: 20)
+                .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.hairline))
+                .padding(10)
+                .axLabel("로그 줄 수")
+                .accessibilityValue("\(String(lines.count))줄")
         }
+        .background(Color.black.opacity(0.22))
     }
 
     private var emptyText: String {
-        if !filter.trimmingCharacters(in: .whitespaces).isEmpty {
+        if !settings.filter.trimmingCharacters(in: .whitespaces).isEmpty {
             return "필터에 맞는 줄이 없습니다."
         }
-        switch source {
+        switch settings.source {
         case .logcat:
             return state.logcatRunning
                 ? "로그를 기다리는 중입니다."
-                : "시작을 누르면 기기의 Logcat을 실시간으로 보여 줍니다.\n최근 3000줄까지 남습니다."
+                : "시작(⌘L)을 누르면 기기의 Logcat을 실시간으로 보여 줍니다.\n최근 3000줄까지 남습니다."
         case .engine:
             return "엔진이 출력한 메시지가 여기에 표시됩니다.\n화면이 뜨지 않을 때 원인을 찾는 데 씁니다."
         }
@@ -779,7 +1366,6 @@ private struct LogLinesView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
             }
-            .background(Color(nsColor: .textBackgroundColor))
             .onAppear {
                 proxy.scrollTo(Self.bottomID, anchor: .bottom)
             }
@@ -791,12 +1377,12 @@ private struct LogLinesView: View {
 
     /// Errors and warnings stand out (logcat "-v time": "MM-DD HH:MM:SS.mmm E/Tag").
     private func color(for line: String) -> Color {
-        if line.contains(" E/") || line.contains(" F/") || line.hasPrefix("ERROR") {
-            return .red
+        if line.contains(" E/") || line.contains(" F/") || line.contains("ERROR:") {
+            return Theme.danger
         }
-        if line.contains(" W/") || line.hasPrefix("WARN") {
-            return .orange
+        if line.contains(" W/") || line.contains("WARN:") {
+            return Theme.warning
         }
-        return .primary
+        return Theme.text.opacity(0.85)
     }
 }

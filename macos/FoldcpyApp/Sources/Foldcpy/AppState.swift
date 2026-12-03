@@ -2,6 +2,68 @@ import AppKit
 import Foundation
 import SwiftUI
 
+enum MainTab: Hashable {
+    case compare
+    case log
+}
+
+enum SidebarSection: Hashable {
+    case custom
+    case app
+}
+
+/// A non-blocking message, shown above the bottom bar.
+struct Notice: Identifiable, Equatable {
+    enum Kind {
+        case info
+        case success
+        case progress
+        case warning
+    }
+
+    let id = UUID()
+    let kind: Kind
+    let text: String
+}
+
+struct CaptureProgress: Equatable {
+    var title: String
+    var done = 0
+    var total = 0
+    /// Estimated remaining time, for a run over several screens
+    var remaining: Int?
+
+    var fraction: Double? {
+        total > 0 ? Double(done) / Double(total) : nil
+    }
+
+    var remainingText: String? {
+        guard let remaining else { return nil }
+        if remaining >= 60 {
+            let seconds = remaining % 60
+            return seconds == 0 ? "약 \(remaining / 60)분 남음" : "약 \(remaining / 60)분 \(seconds)초 남음"
+        }
+        return "약 \(max(remaining, 1))초 남음"
+    }
+}
+
+/// The result of the custom size form.
+enum CustomSize: Equatable {
+    /// The screen to request; exact is false when no pixel size gives the
+    /// typed dp size at this density
+    case valid(Screen, exact: Bool)
+    case invalid(String)
+}
+
+/// The state of the session, for the status dot of the bottom bar.
+enum StatusLevel {
+    case idle
+    case ready
+    case busy
+    case running
+    case problem
+}
+
 @MainActor
 final class AppState: ObservableObject {
     // Devices
@@ -16,6 +78,10 @@ final class AppState: ObservableObject {
     @Published var cover = false
     /// Non-nil while a custom screen (not a preset) is displayed
     @Published var customScreen: Screen?
+    /// The display reported by the engine ("FOLDCPY state")
+    @Published private(set) var liveScreen: Screen?
+    /// The size of the video reported by the engine ("FOLDCPY frame")
+    @Published private(set) var frameSize: CGSize?
 
     // Custom size form (in dp)
     @Published var customWidthDp = "840"
@@ -25,8 +91,13 @@ final class AppState: ObservableObject {
     // Session
     @Published var running = false
     @Published var ready = false
-    @Published var status = ""
+    /// Why the last session ended (shown while stopped)
+    @Published private(set) var exitMessage: String?
+    @Published private(set) var exitWasProblem = false
+    /// Blocking error (alert)
     @Published var errorMessage: String?
+    /// Transient or persistent non-blocking message
+    @Published var notice: Notice?
     /// Remembered between launches
     @Published var packageName = UserDefaults.standard.string(forKey: "packageName") ?? "" {
         didSet { UserDefaults.standard.set(packageName, forKey: "packageName") }
@@ -34,22 +105,47 @@ final class AppState: ObservableObject {
 
     // Captures
     @Published var captures: [Capture] = []
-    @Published var captureProgress: String?
+    @Published var captureProgress: CaptureProgress?
+    /// Size of the gallery relative to "as tall as the window allows"
+    @Published var galleryZoom = 1.0
+    static let galleryZooms = [0.35, 0.5, 0.7, 1.0]
 
     // Logs
     @Published var logcatLines: [String] = []
     @Published var engineLines: [String] = []
     @Published var logcatRunning = false
 
+    // Window
+    @Published var searchText = ""
+    @Published var mainTab: MainTab = .compare
+    @Published var showActions = false
+    @Published var expandedSection: SidebarSection?
+    private var adbMissing = false
+
+    /// The search field, to give it the keyboard focus
+    weak var searchField: NSTextField?
+
     private var engine: LineProcess?
     private var logcat: LineProcess?
     private var pendingLogcat: [String] = []
     private var logcatFlushScheduled = false
 
-    private var frameCount = 0
+    private var stopRequested = false
+    private var stateSeq = 0
+    private var frameSeq = 0
+    /// When the content of the phone window is expected to be settled
+    private var settleAt = Date.distantPast
     private var screenshotResults: [String: Bool] = [:]
     private var captureDir: URL?
     private var cancelCaptureAll = false
+
+    /// Fixed delays before a screenshot (there is no "content settled" event):
+    /// the new layout is drawn about 0.7s after a switch, and scroll bars fade
+    /// out up to 2-3 seconds later.
+    private static let settleAfterFrame = 2.5
+    private static let settleAfterState = 3.0
+    /// Typical time for one screen of a capture-all run
+    private static let secondsPerScreen = 3.3
 
     // MARK: - Derived state
 
@@ -58,15 +154,144 @@ final class AppState: ObservableObject {
     }
 
     var currentScreen: Screen? {
-        customScreen ?? selectedPreset?.screen(cover: cover)
+        if let liveScreen, ready {
+            return liveScreen
+        }
+        return customScreen ?? selectedPreset?.screen(cover: cover)
+    }
+
+    /// The video is smaller than the display (the encoder of the device cannot
+    /// handle this screen): only the image resolution is lower.
+    var videoDownscaled: CGSize? {
+        guard ready, let frameSize, let screen = liveScreen else { return nil }
+        let long = max(screen.width, screen.height)
+        let short = min(screen.width, screen.height)
+        let frameLong = Int(max(frameSize.width, frameSize.height))
+        let frameShort = Int(min(frameSize.width, frameSize.height))
+        return frameLong < long - 2 || frameShort < short - 2 ? frameSize : nil
     }
 
     var selectedDevice: AdbDevice? {
         devices.first { $0.serial == selectedSerial }
     }
 
+    var hasReadyDevice: Bool {
+        devices.contains { $0.isReady }
+    }
+
     var canStart: Bool {
         !running && selectedDevice?.isReady == true && selectedPreset != nil && Tools.engine != nil
+    }
+
+    var busy: Bool { captureProgress != nil }
+
+    var canCapture: Bool { ready && !busy }
+
+    /// The devices matching the search field.
+    var filteredPresets: [Preset] {
+        let words = searchText.lowercased().split(separator: " ")
+        guard !words.isEmpty else { return presets }
+        return presets.filter { preset in
+            let names = [
+                preset.label, preset.id,
+                preset.verified ? "" : "추정",
+                // Typed with the Korean keyboard
+                preset.label.replacingOccurrences(of: "Galaxy", with: "갤럭시")
+                    .replacingOccurrences(of: "Fold", with: "폴드")
+                    .replacingOccurrences(of: "Ultra", with: "울트라"),
+            ].joined(separator: " ").lowercased()
+            let compactNames = names.replacingOccurrences(of: " ", with: "")
+            // Sizes ("933x704", "2448"): only for a query long enough not to
+            // match every device by accident
+            let sizes = [preset.main, preset.cover]
+                .flatMap { [$0.pixelText, $0.dpText] }
+                .joined(separator: " ")
+            return words.allSatisfy { word in
+                names.contains(word) || compactNames.contains(word)
+                    || (word.count >= 3 && sizes.contains(word.replacingOccurrences(of: "x", with: "×")))
+            }
+        }
+    }
+
+    /// The device Enter switches to: the first search result, when the
+    /// selected device is not one of the results.
+    var enterTarget: Preset? {
+        guard !searchText.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        let results = filteredPresets
+        if customScreen == nil, results.contains(where: { $0.id == selectedPresetID }) {
+            return nil
+        }
+        return results.first
+    }
+
+    var statusLevel: StatusLevel {
+        if running {
+            return ready ? (busy ? .busy : .running) : .busy
+        }
+        if exitMessage != nil {
+            return exitWasProblem ? .problem : .idle
+        }
+        if emulatorStarting {
+            return .busy
+        }
+        return canStart ? .ready : .problem
+    }
+
+    /// Short text for the bottom bar: the state of the session only.
+    /// Transient messages go to `notice`.
+    var statusText: String {
+        if running {
+            if !ready {
+                return "폰에 연결하는 중입니다…"
+            }
+            if let progress = captureProgress {
+                var text = progress.title
+                if progress.total > 0 {
+                    text += " (\(progress.done)/\(progress.total))"
+                }
+                if let remaining = progress.remainingText {
+                    text += " · \(remaining)"
+                }
+                return text
+            }
+            return "실행 중 · 폰 화면 창에서 앱을 조작하세요"
+        }
+        if let exitMessage {
+            return exitMessage
+        }
+        if Tools.engine == nil {
+            return "엔진을 찾을 수 없습니다"
+        }
+        if adbMissing {
+            return "adb가 없습니다"
+        }
+        if emulatorStarting {
+            return "에뮬레이터를 켜는 중입니다. 1분쯤 걸릴 수 있습니다."
+        }
+        if devices.isEmpty {
+            return "연결된 기기가 없습니다"
+        }
+        guard let device = selectedDevice, device.isReady else {
+            return devices.contains { $0.state == "unauthorized" }
+                ? "폰에서 USB 디버깅을 허용해 주세요"
+                : "기기가 준비되지 않았습니다"
+        }
+        return "준비됨 · \(device.model.isEmpty ? device.serial : device.model)"
+    }
+
+    // MARK: - Notices
+
+    func show(_ kind: Notice.Kind, _ text: String) {
+        let notice = Notice(kind: kind, text: text)
+        self.notice = notice
+        if kind == .info || kind == .success {
+            // Information goes away by itself; warnings stay until closed
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+                if self?.notice?.id == notice.id {
+                    self?.notice = nil
+                }
+            }
+        }
     }
 
     // MARK: - Startup
@@ -86,14 +311,20 @@ final class AppState: ObservableObject {
         }
         await refreshDevices()
         await refreshAvds()
+        if !hasReadyDevice {
+            // What to do next is explained there
+            expandedSection = .app
+        }
     }
 
     func refreshDevices() async {
         guard let adb = Tools.adb else {
             devices = []
-            status = "adb가 없습니다. 터미널에서 brew install android-platform-tools 를 실행하세요."
+            adbMissing = true
+            show(.warning, "adb가 없습니다. 터미널에서 brew install android-platform-tools 를 실행하세요.")
             return
         }
+        adbMissing = false
         // Debug: FOLDCPY_FAKE_ADB_DEVICES replaces the output of "adb devices -l",
         // to look at the screens without a device or with an unauthorized one
         if let fake = ProcessInfo.processInfo.environment["FOLDCPY_FAKE_ADB_DEVICES"] {
@@ -104,9 +335,6 @@ final class AppState: ObservableObject {
         }
         if selectedDevice == nil {
             selectedSerial = devices.first { $0.isReady }?.serial ?? devices.first?.serial
-        }
-        if !running {
-            status = devices.isEmpty ? "연결된 기기가 없습니다." : ""
         }
     }
 
@@ -125,7 +353,7 @@ final class AppState: ObservableObject {
     func startEmulator(_ avd: String) {
         guard let emulator = Tools.emulator, let adb = Tools.adb, !emulatorStarting else { return }
         emulatorStarting = true
-        status = "에뮬레이터를 켜는 중입니다. 1분쯤 걸릴 수 있습니다."
+        exitMessage = nil
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: emulator)
@@ -155,7 +383,7 @@ final class AppState: ObservableObject {
             emulatorStarting = false
             await refreshDevices()
             if selectedDevice?.isReady != true {
-                status = "에뮬레이터가 아직 준비되지 않았습니다. 잠시 뒤 새로고침을 눌러 주세요."
+                show(.warning, "에뮬레이터가 아직 준비되지 않았습니다. 잠시 뒤 새로고침을 눌러 주세요.")
             }
         }
     }
@@ -188,12 +416,14 @@ final class AppState: ObservableObject {
         process.onLine = { [weak self] line in
             self?.handleEngineLine(line)
         }
-        process.onExit = { [weak self] status in
-            self?.engineExited(status)
+        process.onExit = { [weak self] status, signaled in
+            self?.engineExited(status, signaled: signaled)
         }
 
         engineLines.removeAll()
         customScreen = nil
+        liveScreen = nil
+        frameSize = nil
         do {
             try process.start(tools.bin, args)
         } catch {
@@ -203,12 +433,26 @@ final class AppState: ObservableObject {
         engine = process
         running = true
         ready = false
-        status = "폰에 연결하는 중입니다."
+        stopRequested = false
+        exitMessage = nil
+        if notice?.kind == .warning {
+            notice = nil
+        }
     }
 
     func stop() {
+        guard running else { return }
+        stopRequested = true
         cancelCaptureAll = true
         engine?.stop()
+    }
+
+    func toggleRun() {
+        if running {
+            stop()
+        } else {
+            start()
+        }
     }
 
     func shutdown() {
@@ -216,18 +460,30 @@ final class AppState: ObservableObject {
         logcat?.terminate()
     }
 
-    private func engineExited(_ code: Int32) {
+    private func engineExited(_ code: Int32, signaled: Bool) {
         let wasReady = ready
         engine = nil
         running = false
         ready = false
         captureProgress = nil
-        if code != 0 && !wasReady {
+        liveScreen = nil
+        frameSize = nil
+
+        if stopRequested || (code == 0 && !signaled) {
+            // Stop button, or the phone window was closed by the user
+            exitMessage = "종료했습니다."
+            exitWasProblem = false
+        } else if !wasReady {
             let detail = engineLines.suffix(4).joined(separator: "\n")
             errorMessage = "화면을 띄우지 못했습니다.\n\n\(detail)"
-            status = "실행에 실패했습니다."
+            exitMessage = "실행에 실패했습니다."
+            exitWasProblem = true
         } else {
-            status = "종료했습니다."
+            exitMessage = "폰 화면이 예기치 않게 닫혔습니다."
+            exitWasProblem = true
+            show(.warning, "폰 화면이 예기치 않게 닫혔습니다. 케이블이 빠졌거나 기기가 꺼졌을 수 있습니다. "
+                + "기기 연결을 확인한 뒤 시작을 다시 눌러 주세요. 자세한 내용은 로그 › 엔진에 있습니다.")
+            Task { await refreshDevices() }
         }
     }
 
@@ -240,49 +496,84 @@ final class AppState: ObservableObject {
             return
         }
 
-        let fields = line.split(separator: " ").map(String.init)
-        guard fields.count >= 2 else { return }
-        switch fields[1] {
+        let body = line.dropFirst("FOLDCPY ".count)
+        let event = body.split(separator: " ", maxSplits: 1).map(String.init)
+        guard let name = event.first else { return }
+        let argument = event.count > 1 ? event[1] : ""
+
+        switch name {
         case "ready":
             ready = true
-            status = "실행 중입니다. 폰 화면 창에서 앱을 조작하세요."
         case "frame":
-            frameCount += 1
+            // FOLDCPY frame <w>x<h>
+            let size = argument.split(separator: "x").compactMap { Int($0) }
+            if size.count == 2 {
+                frameSize = CGSize(width: size[0], height: size[1])
+            }
+            frameSeq += 1
+            settleAt = max(settleAt, Date().addingTimeInterval(Self.settleAfterFrame))
         case "state":
-            var values: [String: String] = [:]
-            for field in fields.dropFirst(2) {
-                let pair = field.split(separator: "=", maxSplits: 1).map(String.init)
-                if pair.count == 2 {
-                    values[pair[0]] = pair[1]
-                }
-            }
-            // Keep the UI in sync when the state is changed with the keyboard
-            // shortcuts in the phone window
-            cover = values["cover"] == "1"
-            if values["id"] == "custom" {
-                customScreen = Screen(
-                    width: Int(values["width"] ?? "") ?? 0,
-                    height: Int(values["height"] ?? "") ?? 0,
-                    dpi: Int(values["dpi"] ?? "") ?? 160
-                )
-            } else {
-                customScreen = nil
-                selectedPresetID = values["id"]
-            }
+            handleState(argument)
         case "screenshot":
             // FOLDCPY screenshot <ok|error> <path>
-            if fields.count >= 4 {
-                let path = fields.dropFirst(3).joined(separator: " ")
-                screenshotResults[path] = fields[2] == "ok"
+            let fields = argument.split(separator: " ", maxSplits: 1).map(String.init)
+            if fields.count == 2 {
+                screenshotResults[fields[1]] = fields[0] == "ok"
             }
+        case "app-started":
+            break
+        case "app-not-found":
+            show(.warning, "‘\(argument)’ 앱을 기기에서 찾지 못했습니다. 폰 화면 창에는 홈 화면이 떠 있습니다. "
+                + "패키지 이름이 맞는지(예: com.example.app), 앱이 설치되어 있는지 확인해 주세요.")
+        case "app-failed":
+            show(.warning, "‘\(argument)’ 앱은 설치되어 있지만 열지 못했습니다(실행 화면이 없는 앱일 수 있습니다). "
+                + "폰 화면 창에는 홈 화면이 떠 있습니다. 패키지 이름을 확인해 주세요.")
         default:
             break
+        }
+    }
+
+    /// FOLDCPY state id=<id> cover=<0|1> width=<w> height=<h> dpi=<dpi>
+    private func handleState(_ argument: String) {
+        var values: [String: String] = [:]
+        for field in argument.split(separator: " ") {
+            let pair = field.split(separator: "=", maxSplits: 1).map(String.init)
+            if pair.count == 2 {
+                values[pair[0]] = pair[1]
+            }
+        }
+        guard let width = Int(values["width"] ?? ""), let height = Int(values["height"] ?? ""),
+              let dpi = Int(values["dpi"] ?? "")
+        else {
+            return
+        }
+        let screen = Screen(width: width, height: height, dpi: dpi)
+        let isCustom = values["id"] == "custom"
+        let sameScreen = screen == liveScreen && isCustom == (customScreen != nil)
+            && (isCustom || values["id"] == selectedPresetID)
+
+        // Keep the UI in sync when the state is changed with the keyboard
+        // shortcuts in the phone window
+        cover = values["cover"] == "1"
+        if isCustom {
+            customScreen = screen
+        } else {
+            customScreen = nil
+            selectedPresetID = values["id"]
+        }
+        liveScreen = screen
+        stateSeq += 1
+        if !sameScreen {
+            // The app lays out again (a "frame" event follows if the video
+            // size changes)
+            settleAt = max(settleAt, Date().addingTimeInterval(Self.settleAfterState))
         }
     }
 
     // MARK: - Fold controls
 
     func select(_ preset: Preset) {
+        guard !busy else { return }
         selectedPresetID = preset.id
         customScreen = nil
         if running {
@@ -291,31 +582,85 @@ final class AppState: ObservableObject {
     }
 
     func setCover(_ value: Bool) {
+        guard !busy, let preset = selectedPreset else { return }
         cover = value
         customScreen = nil
-        if running, let preset = selectedPreset {
+        if running {
             engine?.send("set \(preset.id) \(value ? "cover" : "main")")
         }
     }
 
-    func applyCustom() {
-        guard let wDp = Int(customWidthDp), let hDp = Int(customHeightDp), let dpi = Int(customDpi),
-              wDp > 0, hDp > 0, (72...1000).contains(dpi)
+    func toggleFold() {
+        setCover(!cover)
+    }
+
+    /// Select the previous/next device of the whole list (like Cmd+[ and
+    /// Cmd+] in the phone window).
+    func stepPreset(_ delta: Int) {
+        guard !presets.isEmpty else { return }
+        let index = presets.firstIndex { $0.id == selectedPresetID } ?? 0
+        let next = (index + delta + presets.count) % presets.count
+        select(presets[next])
+    }
+
+    /// Move the selection among the search results (arrow keys).
+    func moveSelection(_ delta: Int) {
+        let results = filteredPresets
+        guard !results.isEmpty, !busy else { return }
+        guard customScreen == nil, let index = results.firstIndex(where: { $0.id == selectedPresetID }) else {
+            select(delta > 0 ? results[0] : results[results.count - 1])
+            return
+        }
+        let next = min(max(index + delta, 0), results.count - 1)
+        if next != index {
+            select(results[next])
+        }
+    }
+
+    /// Enter: switch to the search result, and start if not started.
+    func submit() {
+        if let target = enterTarget {
+            select(target)
+        }
+        if !searchText.isEmpty {
+            searchText = ""
+        }
+        if !running {
+            start()
+        }
+    }
+
+    func focusSearch() {
+        guard let field = searchField, let window = field.window else { return }
+        window.makeFirstResponder(field)
+    }
+
+    /// The screen described by the custom size form.
+    var customSize: CustomSize {
+        guard let wDp = Int(customWidthDp.trimmingCharacters(in: .whitespaces)),
+              let hDp = Int(customHeightDp.trimmingCharacters(in: .whitespaces)),
+              let dpi = Int(customDpi.trimmingCharacters(in: .whitespaces)),
+              wDp > 0, hDp > 0
         else {
-            errorMessage = "너비·높이(dp)와 밀도(dpi)를 숫자로 입력해 주세요. 밀도는 72~1000 사이입니다."
-            return
+            return .invalid("너비·높이(dp)와 밀도(dpi)를 숫자로 입력해 주세요.")
         }
-        let width = wDp * dpi / 160
-        let height = hDp * dpi / 160
-        guard width <= 8000, height <= 8000 else {
-            errorMessage = "화면이 너무 큽니다. 픽셀 기준 8000 이하가 되도록 줄여 주세요."
-            return
+        // Same limits as the engine, which ignores an out-of-range size
+        guard (72...1000).contains(dpi) else {
+            return .invalid("밀도는 72~1000 dpi 사이여야 합니다.")
         }
-        guard running else {
-            errorMessage = "먼저 시작을 눌러 폰 화면을 띄워 주세요."
-            return
+        guard wDp <= 20000, hDp <= 20000 else {
+            return .invalid("화면이 너무 큽니다. 픽셀 기준 100~8000 사이여야 합니다.")
         }
-        engine?.send("size \(width)x\(height)/\(dpi)")
+        let screen = Screen(width: Screen.px(dp: wDp, dpi: dpi), height: Screen.px(dp: hDp, dpi: dpi), dpi: dpi)
+        guard (100...8000).contains(screen.width), (100...8000).contains(screen.height) else {
+            return .invalid("\(screen.pixelText) px가 됩니다. 너비와 높이는 픽셀 기준 100~8000 사이여야 합니다.")
+        }
+        return .valid(screen, exact: screen.dpWidth == wDp && screen.dpHeight == hDp)
+    }
+
+    func applyCustom() {
+        guard running, !busy, case .valid(let screen, _) = customSize else { return }
+        engine?.send("size \(screen.width)x\(screen.height)/\(screen.dpi)")
     }
 
     // MARK: - Captures
@@ -343,8 +688,35 @@ final class AppState: ObservableObject {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
 
+    private var captureInterrupted: Bool {
+        cancelCaptureAll || !running
+    }
+
+    /// Wait until the condition is true. Return false on timeout, or if the
+    /// capture is cancelled or the session stopped.
+    private func wait(upTo seconds: Double, until condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition() {
+            if captureInterrupted || Date() >= deadline {
+                return false
+            }
+            await sleep(0.05)
+        }
+        return !captureInterrupted
+    }
+
+    /// Wait until the content of the phone window is expected to be settled
+    /// (layout drawn at the new size, scroll bars faded out).
+    private func waitSettled() async {
+        while Date() < settleAt && !captureInterrupted {
+            await sleep(0.05)
+        }
+    }
+
     /// Save the frame currently displayed, and add it to the gallery.
-    @discardableResult
+    /// (State changes are animated by the views, with animation(_:value:):
+    /// a withAnimation here followed by another change in the same turn left
+    /// some views with the old state.)
     private func takeCapture(deviceLabel: String, stateLabel: String, screen: Screen) async -> Bool {
         guard let dir = ensureCaptureDir() else { return false }
         let index = String(format: "%02d", captures.count + 1)
@@ -355,14 +727,15 @@ final class AppState: ObservableObject {
         screenshotResults[path] = nil
         engine?.send("screenshot \(path)")
         var result: Bool?
-        for _ in 0..<50 {
-            await sleep(0.1)
+        for _ in 0..<100 {
+            await sleep(0.05)
             if let r = screenshotResults[path] {
                 result = r
                 break
             }
             if !running { break }
         }
+        screenshotResults[path] = nil
         guard result == true, let image = NSImage(contentsOf: url) else {
             return false
         }
@@ -375,59 +748,82 @@ final class AppState: ObservableObject {
     }
 
     func captureCurrent() {
-        guard ready, captureProgress == nil, let screen = currentScreen else { return }
+        guard canCapture, let screen = currentScreen else { return }
         let device = customScreen == nil ? (selectedPreset?.label ?? "") : "직접 지정"
         let state = customScreen == nil ? (cover ? "접힘" : "펼침") : screen.dpText
+        cancelCaptureAll = false
+        mainTab = .compare
         Task {
-            captureProgress = "캡처하는 중"
-            let ok = await takeCapture(deviceLabel: device, stateLabel: state, screen: screen)
+            captureProgress = CaptureProgress(title: Date() < settleAt
+                ? "화면이 자리 잡기를 기다리는 중" : "캡처하는 중")
+            // Just after a switch, the scroll bars are still fading out
+            await waitSettled()
+            let interrupted = captureInterrupted
+            let ok = interrupted ? false : await takeCapture(deviceLabel: device, stateLabel: state, screen: screen)
             captureProgress = nil
-            if !ok {
+            // No failure to report when the user stopped or cancelled
+            if !ok && !interrupted && running && !stopRequested {
                 errorMessage = "캡처하지 못했습니다. 폰 화면 창에 화면이 보이는지 확인해 주세요."
             }
         }
     }
 
+    /// How long a capture-all run takes (each screen needs a fixed wait).
+    var captureAllEstimate: String {
+        let seconds = Int((Double(presets.count * 2) * Self.secondsPerScreen).rounded())
+        return seconds >= 45 ? "약 \(Int((Double(seconds) / 60).rounded()))분" : "약 \(seconds)초"
+    }
+
     /// Capture the current app screen on every device, folded and unfolded.
     func captureAll() {
-        guard ready, captureProgress == nil else { return }
+        guard canCapture else { return }
         let original = (preset: selectedPreset, cover: cover, custom: customScreen)
         cancelCaptureAll = false
+        mainTab = .compare
 
         Task {
             var failed: [String] = []
             let total = presets.count * 2
             var done = 0
-            var lastScreen = currentScreen
+            let started = Date()
 
-            for preset in presets {
+            outer: for preset in presets {
                 for isCover in [false, true] {
-                    if cancelCaptureAll || !running { break }
-                    done += 1
+                    if captureInterrupted { break outer }
                     let state = isCover ? "접힘" : "펼침"
-                    captureProgress = "\(preset.label) \(state) (\(done)/\(total))"
+                    let average = done > 0 ? Date().timeIntervalSince(started) / Double(done) : Self.secondsPerScreen
+                    captureProgress = CaptureProgress(
+                        title: "\(preset.label) \(state)",
+                        done: done, total: total,
+                        remaining: Int((Double(total - done) * average).rounded())
+                    )
 
                     let target = preset.screen(cover: isCover)
-                    let before = frameCount
+                    let previous = liveScreen
+                    let stateBefore = stateSeq
+                    let frameBefore = frameSeq
                     engine?.send("set \(preset.id) \(isCover ? "cover" : "main")")
-                    if target != lastScreen {
-                        // Wait for the video to switch to the new screen size
-                        for _ in 0..<60 {
-                            await sleep(0.1)
-                            if frameCount != before || !running { break }
-                        }
+                    guard await wait(upTo: 3, until: { stateSeq != stateBefore }) || !captureInterrupted else {
+                        break outer
                     }
-                    lastScreen = target
-                    // Let the app lay out and draw at the new size
-                    await sleep(1.5)
+                    if previous?.width != target.width || previous?.height != target.height {
+                        // The video switches to the new size about 0.7s later
+                        // (no event if the video sizes happen to be equal)
+                        _ = await wait(upTo: 3, until: { frameSeq != frameBefore })
+                    }
+                    await waitSettled()
+                    if captureInterrupted { break outer }
 
-                    let ok = await takeCapture(deviceLabel: preset.label, stateLabel: state, screen: target)
-                    if !ok {
+                    let ok = await takeCapture(deviceLabel: preset.label, stateLabel: state,
+                                               screen: liveScreen ?? target)
+                    if !ok && !captureInterrupted {
                         failed.append("\(preset.label) \(state)")
                     }
+                    done += 1
                 }
             }
 
+            let interrupted = captureInterrupted
             if running {
                 if let custom = original.custom {
                     engine?.send("size \(custom.width)x\(custom.height)/\(custom.dpi)")
@@ -436,8 +832,11 @@ final class AppState: ObservableObject {
                 }
             }
             captureProgress = nil
-            if !failed.isEmpty {
+            // No failure to report when the user stopped or cancelled
+            if !failed.isEmpty && !interrupted {
                 errorMessage = "다음 화면은 캡처하지 못했습니다:\n" + failed.joined(separator: "\n")
+            } else if interrupted && running {
+                show(.info, "캡처를 취소했습니다. 찍은 \(done)장은 목록에 남아 있습니다.")
             }
         }
     }
@@ -447,8 +846,21 @@ final class AppState: ObservableObject {
     }
 
     func clearCaptures() {
+        guard !busy else { return }
         captures.removeAll()
         captureDir = nil
+    }
+
+    func canZoomGallery(_ delta: Int) -> Bool {
+        guard !captures.isEmpty, let index = Self.galleryZooms.firstIndex(of: galleryZoom) else { return false }
+        return Self.galleryZooms.indices.contains(index + delta)
+    }
+
+    /// Make the captures smaller (more of them side by side) or larger.
+    func zoomGallery(_ delta: Int) {
+        guard canZoomGallery(delta), let index = Self.galleryZooms.firstIndex(of: galleryZoom) else { return }
+        mainTab = .compare
+        galleryZoom = Self.galleryZooms[index + delta]
     }
 
     func revealCaptures() {
@@ -464,13 +876,15 @@ final class AppState: ObservableObject {
             errorMessage = "APK를 설치할 기기가 연결되어 있지 않습니다."
             return
         }
-        status = "\(url.lastPathComponent) 설치 중입니다."
+        show(.progress, "\(url.lastPathComponent) 설치 중입니다.")
         Task {
             let out = await Tools.run(adb, ["-s", serial, "install", "-r", url.path])
             if out.status == 0 && out.text.contains("Success") {
-                status = "\(url.lastPathComponent) 설치를 마쳤습니다."
+                show(.success, "\(url.lastPathComponent) 설치를 마쳤습니다.")
             } else {
-                status = "설치에 실패했습니다."
+                if notice?.kind == .progress {
+                    notice = nil
+                }
                 errorMessage = "APK를 설치하지 못했습니다.\n\n\(out.text.suffix(400))"
             }
         }
@@ -487,9 +901,25 @@ final class AppState: ObservableObject {
 
     // MARK: - Logcat
 
+    /// adb is run by a shell which watches its stdin: when the app goes away
+    /// (even killed), stdin is closed and the shell kills adb. Without this,
+    /// "adb logcat" would outlive a killed app.
+    private static let logcatScript = """
+        exec 3<&0
+        "$0" "$@" </dev/null 3<&- &
+        child=$!
+        trap 'kill "$child" 2>/dev/null; exit 0' TERM INT HUP
+        { while read -r _ <&3; do :; done; kill "$child" 2>/dev/null; } &
+        watcher=$!
+        wait "$child"
+        status=$?
+        kill "$watcher" 2>/dev/null
+        exit "$status"
+        """
+
     func toggleLogcat() {
         if let logcat {
-            logcat.terminate()
+            logcat.stop()
             self.logcat = nil
             logcatRunning = false
             return
@@ -502,12 +932,14 @@ final class AppState: ObservableObject {
         process.onLine = { [weak self] line in
             self?.appendLogcat(line)
         }
-        process.onExit = { [weak self] _ in
-            self?.logcat = nil
-            self?.logcatRunning = false
+        process.onExit = { [weak self, weak process] _, _ in
+            guard let self, self.logcat === process else { return }
+            self.logcat = nil
+            self.logcatRunning = false
         }
         do {
-            try process.start(adb, ["-s", serial, "logcat", "-v", "time", "-T", "1"])
+            try process.start("/bin/sh", ["-c", Self.logcatScript, adb,
+                                          "-s", serial, "logcat", "-v", "time", "-T", "1"])
         } catch {
             errorMessage = "로그를 읽지 못했습니다: \(error.localizedDescription)"
             return

@@ -67,11 +67,13 @@ macos/make-app.sh                 # dist/Foldcpy.app
   - 엔진 화면: 제어 명령 `screenshot <경로>`
   - 앱 화면: 환경 변수 `FOLDCPY_SNAPSHOT=<경로>`로 실행하면 창을 PNG로 저장
     (실행 3초 뒤 저장, 이후 `kill -USR1 <pid>`를 보낼 때마다 다시 저장).
-    `FOLDCPY_APPEARANCE=light|dark`로 모양을 강제할 수 있다.
+    앱은 다크 모드로 고정되어 있다. 스냅샷은 반투명 효과를 담지 못한다.
   - 기기 없음·허용 필요 화면: `FOLDCPY_FAKE_ADB_DEVICES`에 `adb devices -l` 출력을
     넣으면 그 내용을 기기 목록으로 쓴다.
   - 번들 밖에서 앱을 실행할 때는 `FOLDCPY_BUILD_DIR=<레포>/x`로 엔진 위치를 알려 준다.
   - 창 제목·크기: `osascript`의 System Events
+  - 앱의 버튼은 `AXIdentifier`(접근성 레이블과 같은 문자열)로 찾는다. 이름으로는
+    읽히지 않는다. 입력 소스가 한글이면 `keystroke` 대신 `key code`를 쓴다.
 - 실제 갤럭시(One UI)에서는 아직 검증된 적이 없다.
 
 ## 보고 형식

@@ -7,11 +7,39 @@ struct Screen: Hashable {
     var height: Int
     var dpi: Int
 
-    var dpWidth: Int { width * 160 / max(dpi, 1) }
-    var dpHeight: Int { height * 160 / max(dpi, 1) }
+    /// Pixels to dp, rounded like Android does (Configuration.screenWidthDp):
+    /// (int) (px / density + 0.5f), with density = dpi * (1 / 160f).
+    static func dp(px: Int, dpi: Int) -> Int {
+        let density = Float(max(dpi, 1)) * (1.0 / 160.0 as Float)
+        return Int(Float(px) / density + 0.5)
+    }
 
+    /// The pixel size for which Android reports the requested dp size. If no
+    /// pixel size gives exactly that dp at this density, the closest one.
+    static func px(dp: Int, dpi: Int) -> Int {
+        let ideal = Int((Double(dp) * Double(dpi) / 160.0).rounded())
+        var best = max(ideal, 1)
+        var bestError = Int.max
+        for candidate in [ideal, ideal - 1, ideal + 1, ideal - 2, ideal + 2] where candidate > 0 {
+            let error = abs(Screen.dp(px: candidate, dpi: dpi) - dp)
+            if error < bestError {
+                best = candidate
+                bestError = error
+            }
+        }
+        return best
+    }
+
+    var dpWidth: Int { Screen.dp(px: width, dpi: dpi) }
+    var dpHeight: Int { Screen.dp(px: height, dpi: dpi) }
+
+    var widthClass: SizeClass { .width(dp: dpWidth) }
+    var heightClass: SizeClass { .height(dp: dpHeight) }
+
+    // Plain strings: no thousands separators
     var pixelText: String { "\(width)×\(height)" }
     var dpText: String { "\(dpWidth)×\(dpHeight)dp" }
+    var dpPlainText: String { "\(dpWidth)×\(dpHeight)" }
 }
 
 /// Android window size classes (Material 3 breakpoints).
@@ -76,6 +104,7 @@ struct AdbDevice: Identifiable, Hashable {
         let name = model.isEmpty ? serial : "\(model) (\(serial))"
         switch state {
         case "device": return name
+        case "offline": return "\(name) · 오프라인"
         case "unauthorized": return "\(name) · 폰에서 허용 필요"
         default: return "\(name) · \(state)"
         }
@@ -104,5 +133,24 @@ struct Capture: Identifiable {
     let screen: Screen
     let url: URL
     let image: NSImage
+    /// Size of the PNG file (the video size)
     let pixelSize: CGSize
+
+    /// The size of the display, oriented like the image (the app may have
+    /// rotated the display).
+    var displaySize: CGSize {
+        let landscapeImage = pixelSize.width > pixelSize.height
+        let landscapeScreen = screen.width > screen.height
+        return landscapeImage == landscapeScreen
+            ? CGSize(width: screen.width, height: screen.height)
+            : CGSize(width: screen.height, height: screen.width)
+    }
+
+    /// The device could not encode this screen at its full size: the image
+    /// has fewer pixels than the display (a 1-pixel alignment does not count).
+    var isDownscaled: Bool {
+        pixelSize.width < displaySize.width - 2 || pixelSize.height < displaySize.height - 2
+    }
+
+    var imagePixelText: String { "\(Int(pixelSize.width))×\(Int(pixelSize.height))" }
 }

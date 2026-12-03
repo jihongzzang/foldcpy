@@ -10,31 +10,41 @@ struct FoldcpyApp: App {
         Window("Foldcpy", id: "main") {
             ContentView()
                 .environmentObject(state)
-                .frame(minWidth: 900, minHeight: 600)
+                // 900x600 with the title bar area
+                .frame(minWidth: 900, minHeight: 572)
+                // A deliberate identity: the app is always dark
+                .preferredColorScheme(.dark)
                 .task {
                     delegate.state = state
                     await state.bootstrap()
                 }
         }
-        .defaultSize(width: 1100, height: 720)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1120, height: 740)
+        .commands {
+            AppCommands(state: state)
+        }
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var state: AppState?
     private var snapshotSignal: DispatchSourceSignal?
+    private var keyMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Writing to an engine which has just exited must not kill the app
+        signal(SIGPIPE, SIG_IGN)
+
         // The executable may be run outside an app bundle (swift run)
         NSApp.setActivationPolicy(.regular)
+        NSApp.appearance = NSAppearance(named: .darkAqua)
         NSApp.activate(ignoringOtherApps: true)
 
+        installKeyMonitor()
+
         let env = ProcessInfo.processInfo.environment
-        switch env["FOLDCPY_APPEARANCE"] {
-        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
-        case "light": NSApp.appearance = NSAppearance(named: .aqua)
-        default: break
-        }
         if let path = env["FOLDCPY_SNAPSHOT"], !path.isEmpty {
             installSnapshotHook(path: path, quit: env["FOLDCPY_SNAPSHOT_QUIT"] == "1")
         }
@@ -47,6 +57,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         // Do not leave an engine process behind
         state?.shutdown()
+    }
+
+    // MARK: - Keyboard
+
+    private static func isMain(_ window: NSWindow?) -> Bool {
+        window?.identifier?.rawValue.hasPrefix("main") == true
+    }
+
+    /// Keys typed in the main window while no text field has the focus:
+    /// arrows select a device, Return starts, letters go to the search field.
+    private func installKeyMonitor() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let state = self.state, let window = event.window,
+                  Self.isMain(window), window.attachedSheet == nil
+            else {
+                return event
+            }
+            return self.handleKey(event, in: window, state: state) ? nil : event
+        }
+    }
+
+    private func handleKey(_ event: NSEvent, in window: NSWindow, state: AppState) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if event.keyCode == 53, state.showActions {
+            // Escape
+            state.closeActions()
+            return true
+        }
+        // A text field handles its own keys
+        if window.firstResponder is NSTextView {
+            return false
+        }
+        guard !state.showActions else { return false }
+        switch event.keyCode {
+        case 126 where modifiers.isEmpty:
+            state.moveSelection(-1)
+            return true
+        case 125 where modifiers.isEmpty:
+            state.moveSelection(1)
+            return true
+        case 36 where modifiers.isEmpty, 76 where modifiers.isEmpty:
+            state.submit()
+            return true
+        default:
+            break
+        }
+        // Typing anywhere searches the devices
+        if modifiers.subtracting(.shift).isEmpty,
+           let scalar = event.characters?.unicodeScalars.first,
+           CharacterSet.alphanumerics.contains(scalar) {
+            state.focusSearch()
+        }
+        return false
     }
 
     // MARK: - Debug snapshot
@@ -71,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private static func writeSnapshot(to path: String) {
-        guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true })
+        guard let window = NSApp.windows.first(where: { isMain($0) })
                 ?? NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
               let content = window.contentView
         else {
@@ -81,7 +144,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let view = content.superview ?? content
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
-        guard let data = rep.representation(using: .png, properties: [:]) else { return }
+
+        // The blur behind the window is not part of what the views draw: put
+        // a plain dark colour behind, close to the blurred material over a
+        // dark desktop
+        let image = NSImage(size: view.bounds.size)
+        image.lockFocus()
+        NSColor(calibratedRed: 0.105, green: 0.105, blue: 0.125, alpha: 1).setFill()
+        NSBezierPath(roundedRect: view.bounds, xRadius: 10, yRadius: 10).fill()
+        rep.draw(in: view.bounds)
+        image.unlockFocus()
+
+        guard let tiff = image.tiffRepresentation, let flat = NSBitmapImageRep(data: tiff),
+              let data = flat.representation(using: .png, properties: [:])
+        else {
+            return
+        }
         do {
             try data.write(to: URL(fileURLWithPath: path), options: .atomic)
         } catch {
