@@ -1,36 +1,69 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="tile" x1="180" y1="140" x2="860" y2="900" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#315BE8"/>
-      <stop offset="0.52" stop-color="#173DAD"/>
-      <stop offset="1" stop-color="#0B1E57"/>
+    <linearGradient id="tile" x1="214" y1="154" x2="829" y2="883" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#40566B"/>
+      <stop offset="0.5" stop-color="#293D50"/>
+      <stop offset="1" stop-color="#172735"/>
     </linearGradient>
-    <linearGradient id="left-screen" x1="250" y1="300" x2="500" y2="735" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#F4FCFF"/>
-      <stop offset="1" stop-color="#AEEBFF"/>
+    <linearGradient id="tile-edge" x1="512" y1="112" x2="512" y2="264" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="right-screen" x1="500" y1="350" x2="770" y2="690" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#D7F7FF"/>
-      <stop offset="1" stop-color="#65D3FF"/>
+    <radialGradient id="contact" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#07121B" stop-opacity="0.48"/>
+      <stop offset="0.62" stop-color="#07121B" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#07121B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="left-screen" x1="300" y1="342" x2="511" y2="701" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#BEE4E4"/>
+      <stop offset="0.72" stop-color="#8CCACD"/>
+      <stop offset="1" stop-color="#75B6BC"/>
+    </linearGradient>
+    <linearGradient id="right-screen" x1="514" y1="322" x2="727" y2="693" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9ED6D7"/>
+      <stop offset="0.68" stop-color="#72B9BF"/>
+      <stop offset="1" stop-color="#579AA3"/>
+    </linearGradient>
+    <linearGradient id="fold-light" x1="504" y1="512" x2="523" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#D9F3F1" stop-opacity="0"/>
+      <stop offset="0.43" stop-color="#D9F3F1" stop-opacity="0.52"/>
+      <stop offset="0.56" stop-color="#254D58" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#173441" stop-opacity="0"/>
     </linearGradient>
   </defs>
 
-  <!-- Transparent canvas outside the macOS rounded-square tile. -->
+  <!-- Transparent canvas around an 824 px macOS continuous-corner tile. -->
   <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
-  <path d="M220 730 L489 807 L804 716 L804 754 L492 846 L220 768 Z"
-        fill="#06143E" opacity="0.28"/>
+  <path d="M130 292 C133 197 207 120 303 120 H699"
+        fill="none" stroke="url(#tile-edge)" stroke-width="4" stroke-linecap="round"/>
 
-  <!-- A half-open, book-style foldable: two bold screens sharing one hinge. -->
-  <path d="M208 297 Q208 270 234 276 L492 337 L492 784 L230 713 Q208 707 208 683 Z"
-        fill="#071534"/>
-  <path d="M492 337 L782 264 Q812 257 812 287 L812 674 Q812 698 790 705 L492 784 Z"
-        fill="#071534"/>
+  <!-- A low, gradient-built contact shadow keeps the device grounded without blur filters. -->
+  <ellipse cx="512" cy="742" rx="277" ry="54" fill="url(#contact)"/>
 
-  <path d="M246 324 L468 375 L468 731 L246 674 Z" fill="url(#left-screen)"/>
-  <path d="M516 375 L774 311 L774 660 L516 731 Z" fill="url(#right-screen)"/>
+  <!-- Two restrained chassis planes meet at a narrow, forward-facing hinge. -->
+  <path d="M286 344 Q286 326 304 322 L505 286 Q514 284 514 294 L514 724 Q514 735 503 733 L304 695 Q286 692 286 674 Z"
+        fill="#101C26"/>
+  <path d="M514 294 Q514 284 523 286 L721 322 Q739 326 739 344 L739 674 Q739 692 721 695 L525 733 Q514 735 514 724 Z"
+        fill="#0B1721"/>
 
-  <!-- Wide, high-contrast spine remains visible even at 16–32 px. -->
-  <path d="M468 347 L492 337 L516 350 L516 755 L492 784 L468 755 Z" fill="#081A45"/>
-  <path d="M492 371 L501 375 L501 735 L492 748 Z" fill="#5DDCFF" opacity="0.9"/>
+  <!-- Even 15–17 px bezels and matched outer radii make the silhouette read as a phone. -->
+  <path d="M303 354 Q303 341 316 338 L505 304 L505 714 L316 678 Q303 676 303 663 Z"
+        fill="url(#left-screen)"/>
+  <path d="M522 304 L709 338 Q722 341 722 354 L722 663 Q722 676 709 678 L522 714 Z"
+        fill="url(#right-screen)"/>
+
+  <!-- Minimal adaptive-layout cue: a list becomes a single detail surface across the fold. -->
+  <g fill="#285D68" opacity="0.56">
+    <path d="M334 398 L462 375 L462 402 L334 424 Z"/>
+    <path d="M334 447 L431 431 L431 446 L334 463 Z" opacity="0.68"/>
+    <path d="M334 477 L445 459 L445 474 L334 493 Z" opacity="0.68"/>
+  </g>
+  <path d="M557 376 L683 398 L683 541 L557 527 Z" fill="#D6EFEC" opacity="0.5"/>
+  <path d="M557 558 L653 568 L653 584 L557 576 Z" fill="#285D68" opacity="0.38"/>
+
+  <!-- The fold is the focal point: a crisp seam plus a narrow light-to-shadow rolloff. -->
+  <path d="M504 304 L523 304 L523 714 L504 714 Z" fill="url(#fold-light)"/>
+  <path d="M512 296 L514 296 L514 726 L512 726 Z" fill="#E0F5F2" opacity="0.62"/>
+  <path d="M514 296 L517 297 L517 725 L514 726 Z" fill="#07141E" opacity="0.4"/>
 </svg>

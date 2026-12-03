@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="180" y1="140" x2="860" y2="900" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#315BE8"/>
+      <stop offset="0.52" stop-color="#173DAD"/>
+      <stop offset="1" stop-color="#0B1E57"/>
+    </linearGradient>
+    <linearGradient id="left-screen" x1="250" y1="300" x2="500" y2="735" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F4FCFF"/>
+      <stop offset="1" stop-color="#AEEBFF"/>
+    </linearGradient>
+    <linearGradient id="right-screen" x1="500" y1="350" x2="770" y2="690" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#D7F7FF"/>
+      <stop offset="1" stop-color="#65D3FF"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Transparent canvas outside the macOS rounded-square tile. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <path d="M220 730 L489 807 L804 716 L804 754 L492 846 L220 768 Z"
+        fill="#06143E" opacity="0.28"/>
+
+  <!-- A half-open, book-style foldable: two bold screens sharing one hinge. -->
+  <path d="M208 297 Q208 270 234 276 L492 337 L492 784 L230 713 Q208 707 208 683 Z"
+        fill="#071534"/>
+  <path d="M492 337 L782 264 Q812 257 812 287 L812 674 Q812 698 790 705 L492 784 Z"
+        fill="#071534"/>
+
+  <path d="M246 324 L468 375 L468 731 L246 674 Z" fill="url(#left-screen)"/>
+  <path d="M516 375 L774 311 L774 660 L516 731 Z" fill="url(#right-screen)"/>
+
+  <!-- Wide, high-contrast spine remains visible even at 16–32 px. -->
+  <path d="M468 347 L492 337 L516 350 L516 755 L492 784 L468 755 Z" fill="#081A45"/>
+  <path d="M492 371 L501 375 L501 735 L492 748 Z" fill="#5DDCFF" opacity="0.9"/>
+</svg>
