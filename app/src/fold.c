@@ -11,27 +11,41 @@
 
 // Built-in presets, most recent first.
 //
-// Resolutions come from the public spec sheets. The densities of the entries
-// marked as not verified are estimates: check them on a real device with
-// "adb shell wm density" and override them in presets.conf.
+// Each screen is {width, height, density}: the size in the natural orientation
+// ("adb shell wm size") and the system density ("adb shell wm density"), not
+// the panel ppi.
+//
+// A preset is marked as verified only if the density of both screens is backed
+// by a real device reading, an official developer document or the Chrome
+// DevTools device list. Otherwise the unbacked values are estimates: check
+// them on a real device and override them in presets.conf.
 static const struct sc_fold_preset builtin_presets[] = {
     {
         .id = "fold8-ultra",
         .label = "Galaxy Z Fold8 Ultra",
+        // Sizes from spec sheets. Both densities and the natural orientation
+        // of the main screen are estimates (one unconfirmed report gives 480
+        // for the cover screen).
         .main = {2256, 2504, 420},
-        .cover = {1080, 2520, 420}, // cover resolution not confirmed
+        .cover = {1080, 2520, 420},
         .verified = false,
     },
     {
         .id = "fold8",
         .label = "Galaxy Z Fold8",
-        .main = {2448, 1848, 420}, // landscape-first main screen
+        // Main screen as reported from a real device (SM-F971N) by a third
+        // party, not checked by us: 933x704 dp at 420,
+        // landscape natural orientation. Cover density is an estimate.
+        .main = {2448, 1848, 420},
         .cover = {1248, 1972, 420},
         .verified = false,
     },
     {
         .id = "fold7",
         .label = "Galaxy Z Fold7",
+        // Main screen as reported from a real device (SM-F966U) by a third
+        // party, not checked by us: 750x832 dp at 420.
+        // Cover density is an estimate.
         .main = {1968, 2184, 420},
         .cover = {1080, 2520, 420},
         .verified = false,
@@ -39,6 +53,8 @@ static const struct sc_fold_preset builtin_presets[] = {
     {
         .id = "fold6",
         .label = "Galaxy Z Fold6",
+        // Densities are estimates: the Chrome DevTools entry (412x968 and
+        // 744x860 at 2.625) does not match the panel sizes.
         .main = {1856, 2160, 420},
         .cover = {968, 2376, 420},
         .verified = false,
@@ -46,6 +62,7 @@ static const struct sc_fold_preset builtin_presets[] = {
     {
         .id = "fold5",
         .label = "Galaxy Z Fold5",
+        // Chrome DevTools: 690x829 and 344x882 CSS px at 2.625 (420 dpi)
         .main = {1812, 2176, 420},
         .cover = {904, 2316, 420},
         .verified = true,
@@ -53,29 +70,38 @@ static const struct sc_fold_preset builtin_presets[] = {
     {
         .id = "fold4",
         .label = "Galaxy Z Fold4",
+        // Same panels as the Fold5, but no density source of its own
         .main = {1812, 2176, 420},
         .cover = {904, 2316, 420},
-        .verified = true,
+        .verified = false,
     },
     {
         .id = "fold3",
         .label = "Galaxy Z Fold3",
+        // Main: default smallest width reported as 673 dp (420 dpi). Cover
+        // density is an estimate (832 px at 420 would be 317 dp).
         .main = {1768, 2208, 420},
         .cover = {832, 2268, 420},
-        .verified = true,
+        .verified = false,
     },
     {
         .id = "fold2",
         .label = "Galaxy Z Fold2",
-        .main = {1768, 2208, 420},
-        .cover = {816, 2260, 420},
-        .verified = false,
+        // As listed by Samsung Developers (Galaxy Z testing page). The cover
+        // panel is 816x2260, but Samsung lists the cover screen as 960x2658
+        // at 480 (320x886 dp), so that is what apps are laid out for.
+        .main = {1768, 2208, 480},
+        .cover = {960, 2658, 480},
+        .verified = true,
     },
     {
         .id = "fold1",
         .label = "Galaxy Fold",
+        // Main: 420 (585 dp) from Samsung's pre-release developer spec; Chrome
+        // DevTools says 480. Cover: 720x1680 panel, density estimated from the
+        // 320 dp width of the same spec; Chrome DevTools says 280 dp.
         .main = {1536, 2152, 420},
-        .cover = {840, 1960, 480},
+        .cover = {720, 1680, 360},
         .verified = false,
     },
 };
