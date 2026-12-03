@@ -2,6 +2,9 @@
 
 @AGENTS.md
 
+현재 상태와 남은 일은 [HANDOFF.md](HANDOFF.md)에 있다. 세션을 시작하면 먼저 읽고,
+큰 작업이 끝나면 갱신한다.
+
 ## 이 레포에서 Claude가 일하는 방식
 
 이 세션의 Claude는 **orchestrator**다. 사용자와 대화하고, 일을 역할별
