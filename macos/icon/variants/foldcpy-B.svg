@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1b1c22"/>
+      <stop offset="1" stop-color="#0c0d10"/>
+    </linearGradient>
+    <linearGradient id="tileHighlight" x1="512" y1="100" x2="512" y2="330" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="accentLeft" x1="308" y1="296" x2="535" y2="719" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#34d399"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="accentRight" x1="512" y1="300" x2="716" y2="716" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#34d399"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <clipPath id="tileClip">
+      <path d="M318 100H706C784 100 829 100 870 122C924 151 924 196 924 318V706C924 828 924 873 870 902C829 924 784 924 706 924H318C240 924 195 924 154 902C100 873 100 828 100 706V318C100 196 100 151 154 122C195 100 240 100 318 100Z"/>
+    </clipPath>
+  </defs>
+
+  <path fill="url(#tile)" d="M318 100H706C784 100 829 100 870 122C924 151 924 196 924 318V706C924 828 924 873 870 902C829 924 784 924 706 924H318C240 924 195 924 154 902C100 873 100 828 100 706V318C100 196 100 151 154 122C195 100 240 100 318 100Z"/>
+  <path d="M318 101H706C784 101 829 101 870 123C924 152 924 197 924 319V707C924 829 924 874 870 903C829 925 784 925 706 925H318C240 925 195 925 154 903C100 874 100 829 100 707V319C100 197 100 152 154 123C195 101 240 101 318 101Z" fill="none" stroke="url(#tileHighlight)" stroke-width="2" clip-path="url(#tileClip)"/>
+
+  <path fill="url(#accentRight)" opacity="0.76" d="M512 330C512 312 526 298 543 295L674 278C697 275 716 293 716 316V662C716 685 700 704 677 708L543 732C526 735 512 722 512 704Z"/>
+  <path fill="url(#accentLeft)" d="M356 296C333 296 316 315 316 338V694C316 717 333 736 356 736H480C498 736 512 722 512 704V330C512 311 497 296 478 296Z"/>
+</svg>

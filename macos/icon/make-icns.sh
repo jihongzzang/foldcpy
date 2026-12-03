@@ -20,23 +20,9 @@ if command -v rsvg-convert >/dev/null 2>&1; then
     RENDERER="rsvg-convert"
     rsvg-convert --width 1024 --height 1024 --output "$MASTER" "$SVG"
 else
-  if command -v qlmanage >/dev/null 2>&1; then
-    PREVIEW_DIR="$TMP_DIR/preview"
-    mkdir -p "$PREVIEW_DIR"
-    PREVIEW="$PREVIEW_DIR/$(basename "$SVG").png"
-    if qlmanage -t -s 1024 -o "$PREVIEW_DIR" "$SVG" >/dev/null 2>&1 \
-        && [[ -f "$PREVIEW" ]]; then
-        cp "$PREVIEW" "$MASTER"
-        RENDERER="qlmanage"
-    fi
-  fi
-  if [[ -z "$RENDERER" ]] && command -v sips >/dev/null 2>&1; then
-      if sips -s format png "$SVG" --out "$MASTER" >/dev/null 2>&1; then
-          sips -z 1024 1024 "$MASTER" >/dev/null
-          RENDERER="sips"
-      fi
-  fi
-  if [[ -z "$RENDERER" ]] && command -v swift >/dev/null 2>&1; then
+  # qlmanage and sips are not used: their output has an opaque white
+  # background, and an app icon needs transparent corners.
+  if command -v swift >/dev/null 2>&1; then
       SWIFT_RENDERER="$TMP_DIR/render-svg.swift"
       cat > "$SWIFT_RENDERER" <<'SWIFT'
 import AppKit

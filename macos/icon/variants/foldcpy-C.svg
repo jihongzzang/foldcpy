@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1b1c22"/>
+      <stop offset="1" stop-color="#0c0d10"/>
+    </linearGradient>
+    <linearGradient id="tile-highlight" x1="512" y1="100" x2="512" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="310" y1="300" x2="724" y2="724" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fbbf24"/>
+      <stop offset="1" stop-color="#fb7185"/>
+    </linearGradient>
+    <clipPath id="tile-clip">
+      <path d="M285 100 C183 100 100 183 100 285 L100 739 C100 841 183 924 285 924 L739 924 C841 924 924 841 924 739 L924 285 C924 183 841 100 739 100 Z"/>
+    </clipPath>
+  </defs>
+
+  <path fill="url(#tile)" d="M285 100 C183 100 100 183 100 285 L100 739 C100 841 183 924 285 924 L739 924 C841 924 924 841 924 739 L924 285 C924 183 841 100 739 100 Z"/>
+  <path d="M285 100 C183 100 100 183 100 285 L100 739 C100 841 183 924 285 924 L739 924 C841 924 924 841 924 739 L924 285 C924 183 841 100 739 100 Z"
+        transform="translate(0 1)" fill="none" stroke="url(#tile-highlight)" stroke-width="2" clip-path="url(#tile-clip)"/>
+
+  <path fill="url(#accent)" d="M512 300 L512 724 L344 684 Q310 676 310 642 L310 382 Q310 348 344 340 Z"/>
+  <path fill="url(#accent)" opacity="0.72" d="M512 300 L690 346 Q724 355 724 389 L724 416 Q724 450 690 446 L512 414 L512 490 L638 506 Q672 510 672 544 L672 568 Q672 602 638 596 L512 568 Z"/>
+</svg>

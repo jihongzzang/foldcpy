@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1b1c22"/>
+      <stop offset="1" stop-color="#0c0d10"/>
+    </linearGradient>
+    <linearGradient id="tileHighlight" x1="512" y1="100" x2="512" y2="410" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="312" y1="350" x2="714" y2="690" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8b5cf6"/>
+      <stop offset="1" stop-color="#3b82f6"/>
+    </linearGradient>
+    <clipPath id="tileClip">
+      <path d="M306 100H718C844 100 924 180 924 306V718C924 844 844 924 718 924H306C180 924 100 844 100 718V306C100 180 180 100 306 100Z"/>
+    </clipPath>
+  </defs>
+
+  <path fill="url(#tile)" d="M306 100H718C844 100 924 180 924 306V718C924 844 844 924 718 924H306C180 924 100 844 100 718V306C100 180 180 100 306 100Z"/>
+  <path d="M306 101H718C844 101 923 180 923 306V718C923 844 844 923 718 923H306C180 923 101 844 101 718V306C101 180 180 101 306 101Z"
+        fill="none" stroke="url(#tileHighlight)" stroke-width="2" clip-path="url(#tileClip)"/>
+
+  <path fill="url(#accent)" d="M512 330L330 366C310 370 300 385 300 405V637C300 657 310 672 330 676L512 706Z"/>
+  <path fill="url(#accent)" opacity="0.74" d="M512 330L694 380C714 386 724 401 724 421V613C724 633 714 648 694 654L512 706Z"/>
+</svg>
