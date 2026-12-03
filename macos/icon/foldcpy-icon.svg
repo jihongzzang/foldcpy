@@ -10,8 +10,8 @@
       <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
     <linearGradient id="accent" x1="312" y1="350" x2="714" y2="690" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#8b5cf6"/>
-      <stop offset="1" stop-color="#3b82f6"/>
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#d4d6da"/>
     </linearGradient>
     <clipPath id="tileClip">
       <path d="M306 100H718C844 100 924 180 924 306V718C924 844 844 924 718 924H306C180 924 100 844 100 718V306C100 180 180 100 306 100Z"/>
@@ -23,5 +23,5 @@
         fill="none" stroke="url(#tileHighlight)" stroke-width="2" clip-path="url(#tileClip)"/>
 
   <path fill="url(#accent)" d="M512 330L330 366C310 370 300 385 300 405V637C300 657 310 672 330 676L512 706Z"/>
-  <path fill="url(#accent)" opacity="0.74" d="M512 330L694 380C714 386 724 401 724 421V613C724 633 714 648 694 654L512 706Z"/>
+  <path fill="url(#accent)" opacity="0.5" d="M512 330L694 380C714 386 724 401 724 421V613C724 633 714 648 694 654L512 706Z"/>
 </svg>
