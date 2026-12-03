@@ -18,6 +18,7 @@ src = [
     'src/egl.c',
     'src/events.c',
     'src/file_pusher.c',
+    'src/fold.c',
     'src/fps_counter.c',
     'src/frame_buffer.c',
     'src/hwdec.c',
@@ -287,6 +288,7 @@ if get_option('buildtype') == 'debug'
         ['test_cli', [
             'tests/test_cli.c',
             'src/cli.c',
+            'src/fold.c',
             'src/options.c',
             'src/util/log.c',
             'src/util/net.c',

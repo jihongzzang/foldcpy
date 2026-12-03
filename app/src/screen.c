@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 
 #include "events.h"
+#include "fold.h"
 #include "icon.h"
 #include "options.h"
 #include "util/log.h"
@@ -344,6 +345,70 @@ end:
 }
 
 static void
+sc_screen_fold_format_title(struct sc_screen *screen, char *buf, size_t len) {
+    assert(screen->fold.enabled);
+    const struct sc_fold_preset *preset =
+        sc_fold_presets_get(screen->fold.index);
+    const struct sc_fold_screen *fs =
+        sc_fold_preset_screen(preset, screen->fold.cover);
+    // Sizes in dp determine the layout selected by Android apps
+    unsigned dp_w = (unsigned) fs->width * 160 / fs->dpi;
+    unsigned dp_h = (unsigned) fs->height * 160 / fs->dpi;
+    snprintf(buf, len, "%s | %s %ux%u | %ux%udp @%udpi%s",
+             preset->label, screen->fold.cover ? "COVER (folded)"
+                                               : "MAIN (unfolded)",
+             fs->width, fs->height, dp_w, dp_h, fs->dpi,
+             preset->verified ? "" : " (estimated)");
+}
+
+static void
+sc_screen_fold_apply(struct sc_screen *screen) {
+    assert(screen->fold.enabled);
+
+    const struct sc_fold_preset *preset =
+        sc_fold_presets_get(screen->fold.index);
+    const struct sc_fold_screen *fs =
+        sc_fold_preset_screen(preset, screen->fold.cover);
+
+    char title[160];
+    sc_screen_fold_format_title(screen, title, sizeof(title));
+    LOGI("Fold: %s", title);
+
+    if (!screen->controller) {
+        LOGW("Cannot change the fold state: control is disabled");
+        return;
+    }
+
+    // The server expects the natural (unrotated) size of the fold screen
+    sc_controller_resize_display(screen->controller, fs->width, fs->height,
+                                 fs->dpi);
+
+    if (screen->window) {
+        SDL_SetWindowTitle(screen->window, title);
+    }
+}
+
+void
+sc_screen_fold_toggle(struct sc_screen *screen) {
+    if (!screen->fold.enabled) {
+        return;
+    }
+    screen->fold.cover = !screen->fold.cover;
+    sc_screen_fold_apply(screen);
+}
+
+void
+sc_screen_fold_cycle(struct sc_screen *screen, int delta) {
+    if (!screen->fold.enabled) {
+        return;
+    }
+    size_t count = sc_fold_presets_count();
+    assert(count);
+    screen->fold.index = (screen->fold.index + count + delta) % count;
+    sc_screen_fold_apply(screen);
+}
+
+static void
 sc_screen_request_resize_display(struct sc_screen *screen, uint16_t width,
                                  uint16_t height) {
     assert(screen->flex_display);
@@ -355,7 +420,7 @@ sc_screen_request_resize_display(struct sc_screen *screen, uint16_t width,
     }
 
     LOGV("resize_display(%" PRIu16 ", %" PRIu16 ")", width, height);
-    sc_controller_resize_display(screen->controller, width, height);
+    sc_controller_resize_display(screen->controller, width, height, 0);
 }
 
 static void
@@ -533,6 +598,15 @@ sc_screen_init(struct sc_screen *screen,
     screen->render_fit = params->render_fit;
     screen->flex_display = params->flex_display;
 
+    screen->fold.enabled = false;
+    if (params->fold) {
+        int fold_index = sc_fold_presets_find(params->fold);
+        assert(fold_index != -1); // validated by the cli
+        screen->fold.enabled = true;
+        screen->fold.index = fold_index;
+        screen->fold.cover = params->fold_cover;
+    }
+
     screen->bg.r = (params->background_color >> 16) & 0xFF;
     screen->bg.g = (params->background_color >> 8) & 0xFF;
     screen->bg.b = params->background_color & 0xFF;
@@ -587,6 +661,12 @@ sc_screen_init(struct sc_screen *screen,
 
     const char *title = params->window_title;
     assert(title);
+
+    char fold_title[160];
+    if (screen->fold.enabled) {
+        sc_screen_fold_format_title(screen, fold_title, sizeof(fold_title));
+        title = fold_title;
+    }
 
     int x = SDL_WINDOWPOS_UNDEFINED;
     int y = SDL_WINDOWPOS_UNDEFINED;

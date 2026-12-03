@@ -124,6 +124,7 @@ struct sc_control_msg {
         struct {
             uint16_t width;
             uint16_t height;
+            uint16_t dpi; // 0 to keep the current density
         } resize_display;
         struct {
             char *path; // owned, to be freed by free()

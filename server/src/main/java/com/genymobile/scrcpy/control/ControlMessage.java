@@ -60,6 +60,7 @@ public final class ControlMessage {
     private int productId;
     private int width;
     private int height;
+    private int dpi;
 
     private ControlMessage() {
     }
@@ -180,11 +181,12 @@ public final class ControlMessage {
         return msg;
     }
 
-    public static ControlMessage createResizeDisplay(int width, int height) {
+    public static ControlMessage createResizeDisplay(int width, int height, int dpi) {
         ControlMessage msg = new ControlMessage();
         msg.type = TYPE_RESIZE_DISPLAY;
         msg.width = width;
         msg.height = height;
+        msg.dpi = dpi;
         return msg;
     }
 
@@ -281,6 +283,10 @@ public final class ControlMessage {
 
     public int getWidth() {
         return width;
+    }
+
+    public int getDpi() {
+        return dpi;
     }
 
     public int getHeight() {

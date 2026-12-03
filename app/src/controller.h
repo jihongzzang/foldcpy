@@ -29,6 +29,7 @@ struct sc_controller {
         // enabled if width != 0
         uint16_t width;
         uint16_t height;
+        uint16_t dpi; // 0 to keep the current density
     } resize_display;
 
     struct sc_receiver receiver;
@@ -70,6 +71,6 @@ sc_controller_push_msg(struct sc_controller *controller,
 
 void
 sc_controller_resize_display(struct sc_controller *controller,
-                             uint16_t width, uint16_t height);
+                             uint16_t width, uint16_t height, uint16_t dpi);
 
 #endif

@@ -468,6 +468,21 @@ sc_input_manager_process_key(struct sc_input_manager *im,
                     sc_screen_set_paused(im->screen, !shift);
                 }
                 return;
+            case SDLK_U: // foldcpy: fold/unfold
+                if (video && down && !repeat && !shift) {
+                    sc_screen_fold_toggle(im->screen);
+                }
+                return;
+            case SDLK_RIGHTBRACKET: // foldcpy: next fold preset
+                if (video && down && !repeat && !shift) {
+                    sc_screen_fold_cycle(im->screen, 1);
+                }
+                return;
+            case SDLK_LEFTBRACKET: // foldcpy: previous fold preset
+                if (video && down && !repeat && !shift) {
+                    sc_screen_fold_cycle(im->screen, -1);
+                }
+                return;
             case SDLK_DOWN:
                 // Only capture if shift is set
                 if (shift) {

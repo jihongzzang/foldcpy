@@ -479,6 +479,7 @@ public class ControlMessageReaderTest {
         dos.writeByte(ControlMessage.TYPE_RESIZE_DISPLAY);
         dos.writeShort(1920);
         dos.writeShort(1080);
+        dos.writeShort(420);
         byte[] packet = bos.toByteArray();
 
         ByteArrayInputStream bis = new ByteArrayInputStream(packet);
@@ -488,6 +489,7 @@ public class ControlMessageReaderTest {
         Assert.assertEquals(ControlMessage.TYPE_RESIZE_DISPLAY, event.getType());
         Assert.assertEquals(1920, event.getWidth());
         Assert.assertEquals(1080, event.getHeight());
+        Assert.assertEquals(420, event.getDpi());
 
         Assert.assertEquals(-1, bis.read()); // EOS
     }

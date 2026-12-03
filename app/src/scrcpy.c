@@ -482,6 +482,7 @@ scrcpy(struct scrcpy_options *options) {
         .vd_system_decorations = options->vd_system_decorations,
         .keep_active = options->keep_active,
         .flex_display = options->flex_display,
+        .fold_display = options->fold && options->control,
         .ignore_video_encoder_constraints =
             options->ignore_video_encoder_constraints,
         .list = options->list,
@@ -817,6 +818,8 @@ aoa_complete:
             .video = options->video_playback,
             .camera = options->video_source == SC_VIDEO_SOURCE_CAMERA,
             .flex_display = options->flex_display,
+            .fold = options->fold,
+            .fold_cover = options->fold_cover,
             .controller = controller,
             .fp = fp,
             .kp = kp,

@@ -61,6 +61,7 @@ sc_controller_init(struct sc_controller *controller, sc_socket control_socket,
 
     controller->resize_display.width = 0;
     controller->resize_display.height = 0;
+    controller->resize_display.dpi = 0;
 
     assert(cbs && cbs->on_ended);
     controller->cbs = cbs;
@@ -127,12 +128,13 @@ sc_controller_push_msg(struct sc_controller *controller,
 
 void
 sc_controller_resize_display(struct sc_controller *controller,
-                             uint16_t width, uint16_t height) {
+                             uint16_t width, uint16_t height, uint16_t dpi) {
     assert(width && height);
     sc_mutex_lock(&controller->mutex);
     bool was_set = controller->resize_display.width;
     controller->resize_display.width = width;
     controller->resize_display.height = height;
+    controller->resize_display.dpi = dpi;
     if (!was_set) {
         sc_cond_signal(&controller->msg_cond);
     }
@@ -188,6 +190,7 @@ run_controller(void *data) {
             msg.type = SC_CONTROL_MSG_TYPE_RESIZE_DISPLAY;
             msg.resize_display.width = controller->resize_display.width;
             msg.resize_display.height = controller->resize_display.height;
+            msg.resize_display.dpi = controller->resize_display.dpi;
             controller->resize_display.width = 0;
             controller->resize_display.height = 0;
         } else {

@@ -182,7 +182,8 @@ public class ControlMessageReader {
     private ControlMessage parseResizeDisplay() throws IOException {
         int width = dis.readUnsignedShort();
         int height = dis.readUnsignedShort();
-        return ControlMessage.createResizeDisplay(width, height);
+        int dpi = dis.readUnsignedShort();
+        return ControlMessage.createResizeDisplay(width, height, dpi);
     }
 
     private ControlMessage parseScanFile() throws IOException {

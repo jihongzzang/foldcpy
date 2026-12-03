@@ -111,12 +111,21 @@ struct sc_screen {
         sc_tick time; // 0 means none
         struct sc_size size;
     } resize_tracker;
+
+    // foldcpy: fold preset state
+    struct sc_screen_fold {
+        bool enabled;
+        size_t index; // preset index
+        bool cover; // folded (cover screen) or unfolded (main screen)
+    } fold;
 };
 
 struct sc_screen_params {
     bool video;
     bool camera;
     bool flex_display;
+    const char *fold; // foldcpy: fold preset id, or NULL
+    bool fold_cover;
 
     struct sc_controller *controller;
     struct sc_file_pusher *fp;
@@ -179,6 +188,15 @@ sc_screen_hide_window(struct sc_screen *screen);
 // toggle the fullscreen mode
 void
 sc_screen_toggle_fullscreen(struct sc_screen *screen);
+
+// foldcpy: switch between the cover screen (folded) and the main screen
+// (unfolded) of the current fold preset
+void
+sc_screen_fold_toggle(struct sc_screen *screen);
+
+// foldcpy: switch to the next (delta = 1) or previous (delta = -1) fold preset
+void
+sc_screen_fold_cycle(struct sc_screen *screen, int delta);
 
 // resize window to optimal size (remove black borders)
 void

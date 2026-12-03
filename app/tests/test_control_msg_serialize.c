@@ -501,17 +501,19 @@ static void test_serialize_resize_display(void) {
         .resize_display = {
             .width = 1920,
             .height = 1080,
+            .dpi = 420,
         },
     };
 
     uint8_t buf[SC_CONTROL_MSG_MAX_SIZE];
     size_t size = sc_control_msg_serialize(&msg, buf);
-    assert(size == 5);
+    assert(size == 7);
 
     const uint8_t expected[] = {
         SC_CONTROL_MSG_TYPE_RESIZE_DISPLAY,
         1920 >> 8, 1920 & 0xff,
         1080 >> 8, 1080 & 0xff,
+        420 >> 8, 420 & 0xff,
     };
     assert(!memcmp(buf, expected, sizeof(expected)));
 }

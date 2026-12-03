@@ -61,6 +61,10 @@ public class NewDisplayCapture extends SurfaceCapture {
     private final boolean vdDestroyContent;
     private final boolean vdSystemDecorations;
     private final boolean flexDisplay;
+    // foldcpy: the display has an exact size (never constrained by the encoder), but can be resized on client request
+    private final boolean foldDisplay;
+    private final boolean resizable;
+    private volatile int requestedDpi; // 0 to keep the current density
 
     private VideoConstraints videoConstraints;
 
@@ -88,6 +92,8 @@ public class NewDisplayCapture extends SurfaceCapture {
         this.vdDestroyContent = options.getVDDestroyContent();
         this.vdSystemDecorations = options.getVDSystemDecorations();
         this.flexDisplay = options.getFlexDisplay();
+        this.foldDisplay = options.getFoldDisplay();
+        this.resizable = flexDisplay || foldDisplay;
     }
 
     @Override
@@ -96,14 +102,16 @@ public class NewDisplayCapture extends SurfaceCapture {
 
         displaySize = newDisplay.getSize();
         dpi = newDisplay.getDpi();
+        if (resizable) {
+            tracker = new DisplayPropertiesTracker();
+            debouncer = new DisplayResizeDebouncer(this::triggerResize);
+            debouncer.start();
+        }
+
         if (flexDisplay) {
             if (crop != null) {
                 throw new IllegalArgumentException("Flex display does not support cropping");
             }
-
-            tracker = new DisplayPropertiesTracker();
-            debouncer = new DisplayResizeDebouncer(this::triggerResize);
-            debouncer.start();
 
             // Hardcode default values if not defined
             if (displaySize == null) {
@@ -141,8 +149,10 @@ public class NewDisplayCapture extends SurfaceCapture {
                     displaySize = mainDisplaySize;
                 }
 
-                // Align the physical display size to avoid unnecessary mismatches with the output size
-                displaySize = displaySize.align(videoConstraints.getAlignment());
+                if (!foldDisplay) {
+                    // Align the physical display size to avoid unnecessary mismatches with the output size
+                    displaySize = displaySize.align(videoConstraints.getAlignment());
+                }
             }
 
             if (dpi == 0) {
@@ -160,7 +170,7 @@ public class NewDisplayCapture extends SurfaceCapture {
             displaySize = displayInfo.getSize();
             if (flexDisplay) {
                 displaySize = displaySize.constrain(videoConstraints, false);
-            } else {
+            } else if (!foldDisplay) {
                 // Align the physical display size to avoid unnecessary mismatches with the output size
                 displaySize = displaySize.align(videoConstraints.getAlignment());
             }
@@ -243,14 +253,18 @@ public class NewDisplayCapture extends SurfaceCapture {
 
             displayMonitor.start(virtualDisplayId, (props) -> {
                 int reason;
-                if (flexDisplay) {
+                if (resizable) {
                     boolean isClientResize = tracker.onChanged(props);
-                    if (isClientResize) {
+                    if (isClientResize && !foldDisplay) {
                         reason = CaptureControl.RESET_REASON_CLIENT_RESIZED;
                     } else {
+                        // For a fold display, the client must resize its window to the new screen size, so a client resize is reported as a
+                        // regular display change
                         reason = CaptureControl.RESET_REASON_DISPLAY_PROPERTIES_CHANGED;
-                        // Display properties have changed, cancel pending client resize requests
-                        debouncer.cancelResize();
+                        if (!isClientResize) {
+                            // Display properties have changed, cancel pending client resize requests
+                            debouncer.cancelResize();
+                        }
                     }
                 } else {
                     reason = CaptureControl.RESET_REASON_DISPLAY_PROPERTIES_CHANGED;
@@ -326,18 +340,22 @@ public class NewDisplayCapture extends SurfaceCapture {
         return initialDpi * num / den;
     }
 
-    public void requestResize(int width, int height) {
-        if (!flexDisplay) {
+    public void requestResize(int width, int height, int dpi) {
+        if (!resizable) {
             throw new IllegalStateException("Cannot resize a non-flex display");
         }
 
-        VideoConstraints constraints = getVideoConstraints(); // synchronized
-        Size newSize = new Size(width, height).constrain(constraints, false);
+        Size newSize = new Size(width, height);
+        if (flexDisplay) {
+            VideoConstraints constraints = getVideoConstraints(); // synchronized
+            newSize = newSize.constrain(constraints, false);
+        }
         if (Ln.isEnabled(Ln.Level.VERBOSE)) {
-            Ln.v(getClass().getSimpleName() + ": requestResize(" + width + ", " + height + ")");
+            Ln.v(getClass().getSimpleName() + ": requestResize(" + width + ", " + height + ", " + dpi + ")");
             Ln.v(getClass().getSimpleName() + ": constrained size = " + newSize);
         }
 
+        requestedDpi = dpi;
         debouncer.requestResize(newSize);
     }
 
@@ -355,12 +373,23 @@ public class NewDisplayCapture extends SurfaceCapture {
 
     private synchronized void triggerResize(Size size) {
         if (virtualDisplay != null) {
-            size = size.constrain(videoConstraints, false); // in case the constraints have changed
+            if (flexDisplay) {
+                size = size.constrain(videoConstraints, false); // in case the constraints have changed
+            }
             int displayId = virtualDisplay.getDisplay().getDisplayId();
             DisplayInfo displayInfo = ServiceManager.getDisplayManager().getDisplayInfo(displayId);
+            int newDpi = requestedDpi;
             @SuppressWarnings("checkstyle:HiddenField") // hides this.dpi on purpose
-            int dpi = displayInfo.getDpi();
+            int dpi = newDpi != 0 ? newDpi : displayInfo.getDpi();
             int displayRotation = displayInfo.getRotation();
+            if (foldDisplay) {
+                // The requested size is the natural (unrotated) size of the fold screen
+                Size logicalSize = (displayRotation % 2) == 0 ? size : size.rotate();
+                tracker.pushClientRequest(new DisplayProperties(logicalSize, displayRotation));
+                Ln.i("Fold display: " + size.getWidth() + "x" + size.getHeight() + "/" + dpi);
+                virtualDisplay.resize(size.getWidth(), size.getHeight(), dpi);
+                return;
+            }
             if (captureOrientation.isSwap()) {
                 size = size.rotate();
             }

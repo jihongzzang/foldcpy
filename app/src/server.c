@@ -424,6 +424,9 @@ execute_server(struct sc_server *server,
     if (params->flex_display) {
         ADD_PARAM("flex_display=true");
     }
+    if (params->fold_display) {
+        ADD_PARAM("fold_display=true");
+    }
     if (params->ignore_video_encoder_constraints) {
         ADD_PARAM("ignore_video_encoder_constraints=true");
     }

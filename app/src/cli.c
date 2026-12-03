@@ -2,12 +2,14 @@
 
 #include <assert.h>
 #include <getopt.h>
+#include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
+#include "fold.h"
 #include "options.h"
 #include "util/log.h"
 #include "util/net.h"
@@ -94,6 +96,9 @@ enum {
     OPT_AUDIO_DUP,
     OPT_GAMEPAD,
     OPT_NEW_DISPLAY,
+    OPT_FOLD,
+    OPT_FOLD_COVER,
+    OPT_FOLD_PRESETS,
     OPT_LIST_APPS,
     OPT_START_APP,
     OPT_SCREEN_OFF_TIMEOUT,
@@ -1076,12 +1081,48 @@ static const struct sc_option options[] = {
         .longopt = "flex-display",
         .text = "Continuously resize the virtual display to match the window.",
     },
+    {
+        .longopt_id = OPT_FOLD,
+        .longopt = "fold",
+        .argdesc = "id",
+        .optional_arg = true,
+        .text = "Simulate the screens of a Galaxy Z Fold device in a new "
+                "virtual display (no foldable device is required).\n"
+                "The display starts unfolded (main screen). Press MOD+u to "
+                "fold/unfold, and MOD+[ or MOD+] to switch to another "
+                "device.\n"
+                "Use --fold=list to list the available devices.\n"
+                "Default is " SC_FOLD_DEFAULT_ID ".",
+    },
+    {
+        .longopt_id = OPT_FOLD_COVER,
+        .longopt = "fold-cover",
+        .text = "Start folded (on the cover screen) when --fold is set.",
+    },
+    {
+        .longopt_id = OPT_FOLD_PRESETS,
+        .longopt = "fold-presets",
+        .argdesc = "file",
+        .text = "Load additional fold devices (or override built-in ones) "
+                "from a file. Each line has the form:\n"
+                "    id | label | <main w>x<h>/<dpi> | <cover w>x<h>/<dpi>\n"
+                "By default, ~/.config/foldcpy/presets.conf is loaded if it "
+                "exists.",
+    },
 };
 
 static const struct sc_shortcut shortcuts[] = {
     {
         .shortcuts = { "MOD+q" },
         .text = "Quit",
+    },
+    {
+        .shortcuts = { "MOD+u" },
+        .text = "Fold/unfold (with --fold)",
+    },
+    {
+        .shortcuts = { "MOD+[", "MOD+]" },
+        .text = "Switch to the previous/next fold device (with --fold)",
     },
     {
         .shortcuts = { "MOD+f", "F11" },
@@ -2552,6 +2593,8 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
                        const char *optstring, const struct option *longopts) {
     struct scrcpy_options *opts = &args->opts;
 
+    const char *fold_presets_file = NULL;
+
     optind = 0; // reset to start from the first argument in tests
 
     int c;
@@ -2950,6 +2993,15 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
             case OPT_NEW_DISPLAY:
                 opts->new_display = optarg ? optarg : "";
                 break;
+            case OPT_FOLD:
+                opts->fold = optarg ? optarg : SC_FOLD_DEFAULT_ID;
+                break;
+            case OPT_FOLD_COVER:
+                opts->fold_cover = true;
+                break;
+            case OPT_FOLD_PRESETS:
+                fold_presets_file = optarg;
+                break;
             case OPT_START_APP:
                 opts->start_app = optarg;
                 break;
@@ -3204,6 +3256,66 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
         } else {
             opts->mouse_bindings.pri = forward;
             opts->mouse_bindings.sec = default_shortcuts;
+        }
+    }
+
+    if (fold_presets_file) {
+        if (!sc_fold_presets_load_file(fold_presets_file)) {
+            return false;
+        }
+    } else {
+        sc_fold_presets_load_user_file();
+    }
+
+    if (opts->fold_cover && !opts->fold) {
+        LOGE("--fold-cover requires --fold");
+        return false;
+    }
+
+    if (opts->fold) {
+        if (!strcmp(opts->fold, "list")) {
+            sc_fold_presets_print();
+            exit(0);
+        }
+
+        int fold_index = sc_fold_presets_find(opts->fold);
+        if (fold_index == -1) {
+            LOGE("Unknown fold device: %s (use --fold=list to list the "
+                 "available devices)", opts->fold);
+            return false;
+        }
+
+        if (opts->new_display || opts->flex_display || opts->display_id) {
+            LOGE("--fold is incompatible with --new-display, --flex-display "
+                 "and --display-id");
+            return false;
+        }
+
+        if (opts->crop) {
+            LOGE("--fold is incompatible with --crop");
+            return false;
+        }
+
+        const struct sc_fold_preset *preset = sc_fold_presets_get(fold_index);
+        const struct sc_fold_screen *fs =
+            sc_fold_preset_screen(preset, opts->fold_cover);
+
+        // The lifetime of opts->new_display must be the whole program
+        static char fold_new_display[32];
+        snprintf(fold_new_display, sizeof(fold_new_display),
+                 "%" PRIu16 "x%" PRIu16 "/%" PRIu16,
+                 fs->width, fs->height, fs->dpi);
+        opts->new_display = fold_new_display;
+
+        if (!preset->verified) {
+            LOGW("%s: some values (typically the density) are estimated. "
+                 "Check \"adb shell wm size\" and \"adb shell wm density\" "
+                 "on a real device and override them in "
+                 "~/.config/foldcpy/presets.conf", preset->label);
+        }
+
+        if (!opts->control) {
+            LOGW("Control is disabled: fold/unfold shortcuts will not work");
         }
     }
 

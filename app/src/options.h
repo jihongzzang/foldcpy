@@ -371,6 +371,8 @@ struct scrcpy_options {
     bool camera_torch;
     bool keep_active;
     bool flex_display;
+    const char *fold; // foldcpy: fold preset id, or NULL
+    bool fold_cover; // foldcpy: start folded (on the cover screen)
     bool ignore_video_encoder_constraints;
     bool update_terminal_title;
 };
