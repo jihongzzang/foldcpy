@@ -16,16 +16,18 @@
 // the panel ppi.
 //
 // A preset is marked as verified only if the density of both screens is backed
-// by a real device reading, an official developer document or the Chrome
-// DevTools device list. Otherwise the unbacked values are estimates: check
-// them on a real device and override them in presets.conf.
+// by a published source: Google's Firebase Test Lab device catalog, a Samsung
+// developer document, the Chrome DevTools device list, or values reported
+// from real devices (DeviceAtlas traffic data, deviceinfo.app owner reports).
+// None of them was checked by us on a device. The other values are estimates:
+// check them with the two commands above and override them in presets.conf.
 static const struct sc_fold_preset builtin_presets[] = {
     {
         .id = "fold8-ultra",
         .label = "Galaxy Z Fold8 Ultra",
-        // Sizes from spec sheets. Both densities and the natural orientation
-        // of the main screen are estimates (one unconfirmed report gives 480
-        // for the cover screen).
+        // Sizes from spec sheets. Main: 2256x2504 at 420 reported by owners on
+        // deviceinfo.app (2 reports). Cover density is an estimate (one
+        // unconfirmed report gives 480).
         .main = {2256, 2504, 420},
         .cover = {1080, 2520, 420},
         .verified = false,
@@ -33,9 +35,9 @@ static const struct sc_fold_preset builtin_presets[] = {
     {
         .id = "fold8",
         .label = "Galaxy Z Fold8",
-        // Main screen as reported from a real device (SM-F971N) by a third
-        // party, not checked by us: 933x704 dp at 420,
-        // landscape natural orientation. Cover density is an estimate.
+        // Main: Firebase Test Lab catalog (h8q): 2448x1848 at 420, landscape
+        // natural orientation; a third party read 933x704 dp on an SM-F971N.
+        // Cover density is an estimate.
         .main = {2448, 1848, 420},
         .cover = {1248, 1972, 420},
         .verified = false,
@@ -43,18 +45,21 @@ static const struct sc_fold_preset builtin_presets[] = {
     {
         .id = "fold7",
         .label = "Galaxy Z Fold7",
-        // Main screen as reported from a real device (SM-F966U) by a third
-        // party, not checked by us: 750x832 dp at 420.
-        // Cover density is an estimate.
+        // DeviceAtlas traffic data: about 750x832 unfolded and 412x960 folded
+        // CSS px (2.625, i.e. 420). An owner report on deviceinfo.app gives
+        // 420 for the cover screen, a third party read 750x832 dp on an
+        // SM-F966U.
         .main = {1968, 2184, 420},
         .cover = {1080, 2520, 420},
-        .verified = false,
+        .verified = true,
     },
     {
         .id = "fold6",
         .label = "Galaxy Z Fold6",
-        // Densities are estimates: the Chrome DevTools entry (412x968 and
-        // 744x860 at 2.625) does not match the panel sizes.
+        // Main: Firebase Test Lab catalog (q6q): 1856x2160 at 420. Cover
+        // density is an estimate: the only owner report (deviceinfo.app) gives
+        // 496, probably a changed screen zoom, and the Chrome DevTools entry
+        // (412x968 and 744x860 at 2.625) does not match the panel sizes.
         .main = {1856, 2160, 420},
         .cover = {968, 2376, 420},
         .verified = false,
@@ -62,7 +67,8 @@ static const struct sc_fold_preset builtin_presets[] = {
     {
         .id = "fold5",
         .label = "Galaxy Z Fold5",
-        // Chrome DevTools: 690x829 and 344x882 CSS px at 2.625 (420 dpi)
+        // Chrome DevTools: 690x829 and 344x882 CSS px at 2.625 (420 dpi).
+        // Firebase Test Lab catalog (q5q): 1812x2176 at 420.
         .main = {1812, 2176, 420},
         .cover = {904, 2316, 420},
         .verified = true,
@@ -70,19 +76,21 @@ static const struct sc_fold_preset builtin_presets[] = {
     {
         .id = "fold4",
         .label = "Galaxy Z Fold4",
-        // Same panels as the Fold5, but no density source of its own
+        // Main: Firebase Test Lab catalog (q4q): 1812x2176 at 420. Cover:
+        // 904x2316 at 420 from a single owner report on deviceinfo.app.
         .main = {1812, 2176, 420},
         .cover = {904, 2316, 420},
-        .verified = false,
+        .verified = true,
     },
     {
         .id = "fold3",
         .label = "Galaxy Z Fold3",
-        // Main: default smallest width reported as 673 dp (420 dpi). Cover
-        // density is an estimate (832 px at 420 would be 317 dp).
+        // Main: default smallest width reported as 673 dp (420 dpi). Cover:
+        // Firebase Test Lab catalog (q2qsqw): 832x2268 at 420. A single owner
+        // report on deviceinfo.app gives 480 for the main screen.
         .main = {1768, 2208, 420},
         .cover = {832, 2268, 420},
-        .verified = false,
+        .verified = true,
     },
     {
         .id = "fold2",
