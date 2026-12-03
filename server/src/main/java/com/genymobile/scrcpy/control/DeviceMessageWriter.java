@@ -39,6 +39,14 @@ public class DeviceMessageWriter {
                 dos.writeShort(data.length);
                 dos.write(data);
                 break;
+            case DeviceMessage.TYPE_START_APP_RESULT:
+                // foldcpy
+                dos.writeByte(msg.getId()); // status
+                byte[] name = msg.getText().getBytes(StandardCharsets.UTF_8);
+                int nameLen = StringUtils.getUtf8TruncationIndex(name, 255);
+                dos.writeByte(nameLen);
+                dos.write(name, 0, nameLen);
+                break;
             default:
                 throw new ControlProtocolException("Unknown event type: " + type);
         }

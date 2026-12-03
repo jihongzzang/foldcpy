@@ -72,4 +72,27 @@ public class DeviceMessageWriterTest {
 
         Assert.assertArrayEquals(expected, actual);
     }
+
+    @Test
+    public void testSerializeStartAppResult() throws IOException {
+        // foldcpy
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        DataOutputStream dos = new DataOutputStream(bos);
+        dos.writeByte(DeviceMessage.TYPE_START_APP_RESULT);
+        dos.writeByte(DeviceMessage.START_APP_NOT_FOUND);
+        byte[] name = "com.example.app".getBytes(StandardCharsets.UTF_8);
+        dos.writeByte(name.length);
+        dos.write(name);
+        byte[] expected = bos.toByteArray();
+
+        bos = new ByteArrayOutputStream();
+        DeviceMessageWriter writer = new DeviceMessageWriter(bos);
+
+        DeviceMessage msg = DeviceMessage.createStartAppResult(DeviceMessage.START_APP_NOT_FOUND, "com.example.app");
+        writer.write(msg);
+
+        byte[] actual = bos.toByteArray();
+
+        Assert.assertArrayEquals(expected, actual);
+    }
 }

@@ -3,6 +3,7 @@ package com.genymobile.scrcpy.video;
 import com.genymobile.scrcpy.model.ConfigurationException;
 import com.genymobile.scrcpy.model.Size;
 
+import android.media.MediaCodecInfo;
 import android.view.Surface;
 
 import java.io.IOException;
@@ -82,4 +83,16 @@ public abstract class SurfaceCapture {
      * @return {@code true} if the implementation accepts the new constraints, {@code false} otherwise.
      */
     protected abstract boolean applyNewVideoConstraints(VideoConstraints videoConstraints);
+
+    /**
+     * foldcpy: Called by the encoder when encoding fails, before the generic fallbacks.
+     *
+     * @param failedSize the video size for which encoding failed
+     * @param caps       the declared video encoder capabilities
+     * @return {@code true} if the implementation has handled the error and encoding must be retried immediately, {@code false} to apply the generic
+     * fallbacks.
+     */
+    protected boolean handleEncodingError(Size failedSize, MediaCodecInfo.VideoCapabilities caps) {
+        return false;
+    }
 }

@@ -786,12 +786,14 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
             List<DeviceApp> apps = Device.findByName(name);
             if (apps.isEmpty()) {
                 Ln.w("No app found for name \"" + name + "\"");
+                sender.send(DeviceMessage.createStartAppResult(DeviceMessage.START_APP_NOT_FOUND, name)); // foldcpy
                 return;
             }
 
             if (apps.size() > 1) {
                 String title = "No unique app found for name \"" + name + "\":";
                 Ln.w(LogUtils.buildAppListMessage(title, apps));
+                sender.send(DeviceMessage.createStartAppResult(DeviceMessage.START_APP_NOT_FOUND, name)); // foldcpy
                 return;
             }
 
@@ -800,6 +802,7 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
             app = Device.findByPackageName(name);
             if (app == null) {
                 Ln.w("No app found for package \"" + name + "\"");
+                sender.send(DeviceMessage.createStartAppResult(DeviceMessage.START_APP_NOT_FOUND, name)); // foldcpy
                 return;
             }
         }
@@ -807,11 +810,15 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
         int startAppDisplayId = getStartAppDisplayId();
         if (startAppDisplayId == Device.DISPLAY_ID_NONE) {
             Ln.e("No known display id to start app \"" + name + "\"");
+            sender.send(DeviceMessage.createStartAppResult(DeviceMessage.START_APP_FAILED, app.getPackageName())); // foldcpy
             return;
         }
 
         Ln.i("Starting app \"" + app.getName() + "\" [" + app.getPackageName() + "] on display " + startAppDisplayId + "...");
-        Device.startApp(app.getPackageName(), startAppDisplayId, forceStopBeforeStart);
+        boolean started = Device.startApp(app.getPackageName(), startAppDisplayId, forceStopBeforeStart);
+        // foldcpy: report the result to the client
+        int status = started ? DeviceMessage.START_APP_STARTED : DeviceMessage.START_APP_FAILED;
+        sender.send(DeviceMessage.createStartAppResult(status, app.getPackageName()));
     }
 
     private int getStartAppDisplayId() {

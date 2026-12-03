@@ -55,6 +55,17 @@ sc_fold_presets_load_user_file(void);
 void
 sc_fold_presets_print(void);
 
+// Convert a size in pixels to dp, with the same rounding as Android uses for
+// Configuration.screenWidthDp/screenHeightDp (WindowManager computes
+// (int) (px / density + 0.5f), where density = dpi / 160 as a float).
+//
+// For example, 2448px at 420dpi is 932.57dp, reported as w933dp.
+static inline unsigned
+sc_fold_px_to_dp(uint16_t px, uint16_t dpi) {
+    float density = dpi * (1.0f / 160);
+    return (unsigned) (px / density + 0.5f);
+}
+
 static inline const struct sc_fold_screen *
 sc_fold_preset_screen(const struct sc_fold_preset *preset, bool cover) {
     return cover ? &preset->cover : &preset->main;

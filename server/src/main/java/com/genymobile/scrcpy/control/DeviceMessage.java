@@ -5,6 +5,12 @@ public final class DeviceMessage {
     public static final int TYPE_CLIPBOARD = 0;
     public static final int TYPE_ACK_CLIPBOARD = 1;
     public static final int TYPE_UHID_OUTPUT = 2;
+    // foldcpy: result of a START_APP request (high value to avoid conflicts with upstream types)
+    public static final int TYPE_START_APP_RESULT = 100;
+
+    public static final int START_APP_NOT_FOUND = 0;
+    public static final int START_APP_STARTED = 1;
+    public static final int START_APP_FAILED = 2;
 
     private int type;
     private String text;
@@ -34,6 +40,14 @@ public final class DeviceMessage {
         event.type = TYPE_UHID_OUTPUT;
         event.id = id;
         event.data = data;
+        return event;
+    }
+
+    public static DeviceMessage createStartAppResult(int status, String name) {
+        DeviceMessage event = new DeviceMessage();
+        event.type = TYPE_START_APP_RESULT;
+        event.id = status;
+        event.text = name;
         return event;
     }
 

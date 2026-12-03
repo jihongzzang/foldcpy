@@ -189,6 +189,11 @@ public class SurfaceEncoder implements AsyncProcessor {
     }
 
     private boolean prepareRetry(MediaCodecInfo.VideoCapabilities caps, Size currentSize) {
+        // foldcpy: a fold display scales the video per screen size, so that a screen the encoder cannot handle does not impact the others
+        if (caps != null && capture.handleEncodingError(currentSize, caps)) {
+            return true;
+        }
+
         if (firstFrameSent) {
             ++consecutiveErrors;
             if (consecutiveErrors < MAX_CONSECUTIVE_ERRORS) {

@@ -83,6 +83,30 @@ static void test_deserialize_uhid_output(void) {
     sc_device_msg_destroy(&msg);
 }
 
+static void test_deserialize_start_app_result(void) {
+    // foldcpy
+    const uint8_t input[] = {
+        DEVICE_MSG_TYPE_START_APP_RESULT,
+        SC_START_APP_NOT_FOUND,
+        7, // name length
+        'c', 'o', 'm', '.', 'a', '.', 'b',
+    };
+
+    struct sc_device_msg msg;
+    ssize_t r = sc_device_msg_deserialize(input, sizeof(input), &msg);
+    assert(r == 10);
+
+    assert(msg.type == DEVICE_MSG_TYPE_START_APP_RESULT);
+    assert(msg.start_app_result.status == SC_START_APP_NOT_FOUND);
+    assert(!strcmp(msg.start_app_result.name, "com.a.b"));
+
+    sc_device_msg_destroy(&msg);
+
+    // incomplete message
+    r = sc_device_msg_deserialize(input, sizeof(input) - 1, &msg);
+    assert(r == 0);
+}
+
 int main(int argc, char *argv[]) {
     (void) argc;
     (void) argv;
@@ -91,5 +115,6 @@ int main(int argc, char *argv[]) {
     test_deserialize_clipboard_big();
     test_deserialize_ack_set_clipboard();
     test_deserialize_uhid_output();
+    test_deserialize_start_app_result();
     return 0;
 }

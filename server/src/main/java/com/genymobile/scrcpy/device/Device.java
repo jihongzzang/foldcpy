@@ -295,13 +295,14 @@ public final class Device {
         return result;
     }
 
-    public static void startApp(String packageName, int displayId, boolean forceStop) {
+    // foldcpy: return false if the app could not be started
+    public static boolean startApp(String packageName, int displayId, boolean forceStop) {
         PackageManager pm = FakeContext.get().getPackageManager();
 
         Intent launchIntent = getLaunchIntent(pm, packageName);
         if (launchIntent == null) {
             Ln.w("Cannot create launch intent for app " + packageName);
-            return;
+            return false;
         }
 
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -317,7 +318,8 @@ public final class Device {
         if (forceStop) {
             am.forceStopPackage(packageName);
         }
-        am.startActivity(launchIntent, options);
+        // Negative values are ActivityManager.START_* errors
+        return am.startActivity(launchIntent, options) >= 0;
     }
 
     public static void sendBroadcast(Intent intent) {

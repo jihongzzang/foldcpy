@@ -71,6 +71,28 @@ sc_device_msg_deserialize(const uint8_t *buf, size_t len,
 
             return 5 + size;
         }
+        case DEVICE_MSG_TYPE_START_APP_RESULT: {
+            // foldcpy
+            if (len < 3) {
+                // at least type + status + name length
+                return 0; // not available
+            }
+            size_t name_len = buf[2];
+            if (name_len > len - 3) {
+                return 0; // not available
+            }
+            char *name = malloc(name_len + 1);
+            if (!name) {
+                LOG_OOM();
+                return -1;
+            }
+            memcpy(name, &buf[3], name_len);
+            name[name_len] = '\0';
+
+            msg->start_app_result.status = buf[1];
+            msg->start_app_result.name = name;
+            return 3 + name_len;
+        }
         default:
             LOGW("Unknown device message type: %d", (int) msg->type);
             return -1; // error, we cannot recover
@@ -85,6 +107,9 @@ sc_device_msg_destroy(struct sc_device_msg *msg) {
             break;
         case DEVICE_MSG_TYPE_UHID_OUTPUT:
             free(msg->uhid_output.data);
+            break;
+        case DEVICE_MSG_TYPE_START_APP_RESULT:
+            free(msg->start_app_result.name);
             break;
         default:
             // nothing to do

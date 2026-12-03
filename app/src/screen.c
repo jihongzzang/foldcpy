@@ -364,8 +364,8 @@ static void
 sc_screen_fold_format_title(struct sc_screen *screen, char *buf, size_t len) {
     const struct sc_fold_screen *fs = sc_screen_fold_current(screen);
     // Sizes in dp determine the layout selected by Android apps
-    unsigned dp_w = (unsigned) fs->width * 160 / fs->dpi;
-    unsigned dp_h = (unsigned) fs->height * 160 / fs->dpi;
+    unsigned dp_w = sc_fold_px_to_dp(fs->width, fs->dpi);
+    unsigned dp_h = sc_fold_px_to_dp(fs->height, fs->dpi);
     if (screen->fold.custom) {
         snprintf(buf, len, "Custom | %ux%u | %ux%udp @%udpi",
                  fs->width, fs->height, dp_w, dp_h, fs->dpi);
@@ -378,6 +378,31 @@ sc_screen_fold_format_title(struct sc_screen *screen, char *buf, size_t len) {
                                                : "MAIN (unfolded)",
              fs->width, fs->height, dp_w, dp_h, fs->dpi,
              preset->verified ? "" : " (estimated)");
+}
+
+static void
+sc_screen_fold_report_state(struct sc_screen *screen) {
+    if (!screen->fold.enabled || !screen->fold.report) {
+        return;
+    }
+    const struct sc_fold_screen *fs = sc_screen_fold_current(screen);
+    const char *id = screen->fold.custom
+                   ? "custom"
+                   : sc_fold_presets_get(screen->fold.index)->id;
+    printf("FOLDCPY state id=%s cover=%d width=%u height=%u dpi=%u\n",
+           id, screen->fold.cover ? 1 : 0, fs->width, fs->height, fs->dpi);
+    fflush(stdout);
+}
+
+static void
+sc_screen_fold_report_frame(struct sc_screen *screen) {
+    if (!screen->fold.enabled || !screen->fold.report) {
+        return;
+    }
+    printf("FOLDCPY frame %" PRIu32 "x%" PRIu32 "\n",
+           (uint32_t) screen->frame_size.width,
+           (uint32_t) screen->frame_size.height);
+    fflush(stdout);
 }
 
 static void
@@ -403,14 +428,7 @@ sc_screen_fold_apply(struct sc_screen *screen) {
         SDL_SetWindowTitle(screen->window, title);
     }
 
-    if (screen->fold.report) {
-        const char *id = screen->fold.custom
-                       ? "custom"
-                       : sc_fold_presets_get(screen->fold.index)->id;
-        printf("FOLDCPY state id=%s cover=%d width=%u height=%u dpi=%u\n",
-               id, screen->fold.cover ? 1 : 0, fs->width, fs->height, fs->dpi);
-        fflush(stdout);
-    }
+    sc_screen_fold_report_state(screen);
 }
 
 void
@@ -1119,6 +1137,9 @@ sc_screen_show_initial_window(struct sc_screen *screen) {
     if (screen->fold.enabled && screen->fold.report) {
         printf("FOLDCPY ready\n");
         fflush(stdout);
+        // foldcpy: report the initial state and video size
+        sc_screen_fold_report_state(screen);
+        sc_screen_fold_report_frame(screen);
     }
 }
 
@@ -1192,7 +1213,10 @@ resize_for_content(struct sc_screen *screen, struct sc_size old_content_size,
     assert(screen->video);
 
     struct sc_size target_size = new_content_size;
-    if (!screen->flex_display) {
+    // foldcpy: in fold mode, the window size only depends on the new content
+    // size (same rule as the initial window size), so that switching back to a
+    // screen restores the same window size
+    if (!screen->flex_display && !screen->fold.enabled) {
         struct sc_size window_size = sc_sdl_get_window_size(screen->window);
         // Scale proportionally
         target_size.width = (uint32_t) window_size.width * target_size.width
@@ -1283,11 +1307,7 @@ sc_screen_apply_frame(struct sc_screen *screen, bool can_resize) {
         // frame dimension changed
         screen->frame_size = new_frame_size;
 
-        if (screen->fold.enabled && screen->fold.report) {
-            printf("FOLDCPY frame %" PRIu32 "x%" PRIu32 "\n",
-                   new_frame_size.width, new_frame_size.height);
-            fflush(stdout);
-        }
+        sc_screen_fold_report_frame(screen); // foldcpy
 
         struct sc_size new_content_size =
             get_oriented_size(new_frame_size, screen->orientation);

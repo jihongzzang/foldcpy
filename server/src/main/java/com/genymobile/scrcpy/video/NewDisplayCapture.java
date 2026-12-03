@@ -20,10 +20,13 @@ import com.genymobile.scrcpy.wrappers.ServiceManager;
 
 import android.graphics.Rect;
 import android.hardware.display.VirtualDisplay;
+import android.media.MediaCodecInfo;
 import android.os.Build;
 import android.view.Surface;
 
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
 
 public class NewDisplayCapture extends SurfaceCapture {
 
@@ -67,6 +70,11 @@ public class NewDisplayCapture extends SurfaceCapture {
     private volatile int requestedDpi; // 0 to keep the current density
 
     private VideoConstraints videoConstraints;
+
+    // foldcpy: the video constraints found necessary for a given (full) video size, only accessed from the video thread. The video of a fold screen
+    // is scaled down only if the encoder failed to encode this specific size, so one unsupported screen does not degrade the others.
+    private final Map<Size, VideoConstraints> foldSizeConstraints = new HashMap<>();
+    private Size fullVideoSize; // the video size before applying the constraints
 
     private VirtualDisplay virtualDisplay;
     private Size videoSize;
@@ -188,7 +196,10 @@ public class NewDisplayCapture extends SurfaceCapture {
 
         if (!flexDisplay) {
             Size outputSize = filter.getOutputSize();
-            Size filteredSize = outputSize.constrain(videoConstraints);
+            // foldcpy: constraints added on encoding error only apply to the size which failed
+            VideoConstraints sizeConstraints = foldDisplay ? foldSizeConstraints.get(outputSize) : null;
+            fullVideoSize = outputSize;
+            Size filteredSize = outputSize.constrain(sizeConstraints != null ? sizeConstraints : videoConstraints);
             if (!filteredSize.equals(outputSize)) {
                 filter.addResize(filteredSize);
             }
@@ -330,7 +341,31 @@ public class NewDisplayCapture extends SurfaceCapture {
 
     @Override
     protected boolean applyNewVideoConstraints(VideoConstraints videoConstraints) {
+        if (foldDisplay && fullVideoSize != null) {
+            // foldcpy: these constraints are a fallback for an encoding error, do not apply them to the other fold screens
+            foldSizeConstraints.put(fullVideoSize, videoConstraints);
+            return true;
+        }
         setVideoConstraints(videoConstraints); // with synchronization
+        return true;
+    }
+
+    @Override
+    protected boolean handleEncodingError(Size failedSize, MediaCodecInfo.VideoCapabilities caps) {
+        if (!foldDisplay || fullVideoSize == null || foldSizeConstraints.containsKey(fullVideoSize)) {
+            // Not a fold display, or the video for this screen is already constrained: use the generic fallbacks
+            return false;
+        }
+        if (caps.isSizeSupported(failedSize.getWidth(), failedSize.getHeight())) {
+            // The encoder claims to support this size, so the error might be transient: let the encoder retry
+            return false;
+        }
+
+        // The encoder does not support this size: keep the display size, but scale the video (without waiting for more errors)
+        VideoConstraints constraints = getVideoConstraints().withCapabilities(caps);
+        foldSizeConstraints.put(fullVideoSize, constraints);
+        Ln.i("Fold display: the video encoder does not support " + failedSize + ", the video is scaled down to "
+                + fullVideoSize.constrain(constraints) + " (the display size is unchanged)");
         return true;
     }
 

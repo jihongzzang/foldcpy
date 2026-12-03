@@ -7,6 +7,7 @@
 
 #include "device_msg.h"
 #include "events.h"
+#include "fold_control.h"
 #include "util/log.h"
 #include "util/str.h"
 #include "util/thread.h"
@@ -153,6 +154,12 @@ process_msg(struct sc_receiver *receiver, struct sc_device_msg *msg) {
                 return;
             }
 
+            break;
+        case DEVICE_MSG_TYPE_START_APP_RESULT:
+            // foldcpy
+            sc_fold_control_report_start_app(msg->start_app_result.status,
+                                             msg->start_app_result.name);
+            sc_device_msg_destroy(msg);
             break;
     }
 }
