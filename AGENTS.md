@@ -66,6 +66,11 @@ macos/make-app.sh                 # dist/Foldcpy.app
 - 이 Mac에서는 화면 전체 캡처(`screencapture`)가 권한 때문에 안 된다. 대신:
   - 엔진 화면: 제어 명령 `screenshot <경로>`
   - 앱 화면: 환경 변수 `FOLDCPY_SNAPSHOT=<경로>`로 실행하면 창을 PNG로 저장
+    (실행 3초 뒤 저장, 이후 `kill -USR1 <pid>`를 보낼 때마다 다시 저장).
+    `FOLDCPY_APPEARANCE=light|dark`로 모양을 강제할 수 있다.
+  - 기기 없음·허용 필요 화면: `FOLDCPY_FAKE_ADB_DEVICES`에 `adb devices -l` 출력을
+    넣으면 그 내용을 기기 목록으로 쓴다.
+  - 번들 밖에서 앱을 실행할 때는 `FOLDCPY_BUILD_DIR=<레포>/x`로 엔진 위치를 알려 준다.
   - 창 제목·크기: `osascript`의 System Events
 - 실제 갤럭시(One UI)에서는 아직 검증된 적이 없다.
 

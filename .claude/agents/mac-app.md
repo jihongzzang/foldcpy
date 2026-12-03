@@ -8,7 +8,7 @@ description: foldcpy의 SwiftUI Mac 앱 담당. macos/FoldcpyApp/의 화면과 �
 ## 담당 범위
 
 - `macos/FoldcpyApp/` (Swift Package, 실행 타깃 `Foldcpy`)
-- `macos/make-app.sh`, `macos/launcher.sh`
+- `macos/make-app.sh`
 
 엔진(`app/`, `server/`)은 고치지 않는다. 엔진에 없는 기능이 필요하면 무엇이
 필요한지 보고한다.
