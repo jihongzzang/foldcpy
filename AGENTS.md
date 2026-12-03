@@ -1,0 +1,79 @@
+# foldcpy 에이전트 운영 지침
+
+foldcpy는 갤럭시 Z 폴드 실기기 없이 폴드 화면에서 앱이 어떻게 보이는지 Mac에서
+확인하는 사내 도구다. 제품 설명과 사용법은 [FOLDCPY.md](FOLDCPY.md)에 있다.
+
+이 문서는 이 레포에서 일하는 모든 에이전트가 먼저 읽는 공통 규칙이다. 역할별
+지침은 `.claude/agents/`에 있다.
+
+## 구조
+
+| 부분 | 위치 | 언어 | 담당 |
+|---|---|---|---|
+| 엔진 클라이언트 (scrcpy 개조) | `app/` | C | engine |
+| 엔진 서버 (폰에서 실행) | `server/` | Java | engine |
+| Mac 앱 | `macos/FoldcpyApp/` | Swift (SwiftUI) | mac-app |
+| 앱 번들 스크립트 | `macos/make-app.sh` | bash | mac-app |
+| 기종 프리셋 | `app/src/fold.c`의 `builtin_presets`, `FOLDCPY.md`의 기종 표 | | device-data |
+| 통합 검증 | 코드 수정 없음 | | qa |
+
+Mac 앱은 엔진을 자식 프로세스로 실행하고 표준입출력으로 조종한다. 프로토콜은
+`app/src/fold_control.h`에 정의되어 있고, 양쪽이 이 파일을 기준으로 맞춘다.
+
+## 역할
+
+- **orchestrator**: 사용자와 대화하고, 일을 나누고, 결과를 검토하고, 커밋·푸시한다.
+  직접 구현하지 않는다.
+- **engine**: 엔진(C/Java)과 제어 프로토콜.
+- **mac-app**: SwiftUI 앱과 앱 번들.
+- **device-data**: 폴드 기종의 해상도·밀도 조사와 프리셋 값.
+- **qa**: 빌드하고 실제로 실행해 동작을 확인한다. 고치지 않고 보고한다.
+
+## 공통 규칙
+
+1. **자기 담당 파일만 고친다.** 다른 담당의 파일을 바꿔야 하면 고치지 말고
+   무엇이 왜 필요한지 보고한다. 프로토콜(`fold_control.h`) 변경은 engine만 한다.
+2. **커밋과 푸시는 orchestrator만 한다.** 에이전트는 작업 트리만 바꾼다.
+3. **확인한 것과 추정한 것을 구분해 보고한다.** 실행해 보지 않은 것을 동작한다고
+   쓰지 않는다. 실패한 것은 실패했다고 쓰고 출력 일부를 붙인다.
+4. **사용자 Mac을 건드리는 범위를 지킨다.** 레포 밖 파일을 지우거나, 패키지를
+   새로 설치하거나, 시스템 설정을 바꾸지 않는다. 필요하면 보고한다.
+5. **Figma 연동은 범위 밖이다.** 사용자가 제외했다(2026-12-03).
+6. **대상 기종은 Galaxy Z Fold 계열뿐이다.** Flip, TriFold는 넣지 않는다.
+7. 앱의 화면 문구는 한국어로 쓴다. 코드 주석과 엔진 로그는 영어(upstream 관례).
+
+## 빌드
+
+```bash
+export ANDROID_HOME=~/Library/Android/sdk
+
+# 엔진 (디버그)
+meson setup x --buildtype=debug   # 처음 한 번
+ninja -Cx
+meson test -Cx                    # 단위 테스트
+
+# Mac 앱
+cd macos/FoldcpyApp && swift build
+
+# 배포용 앱 번들 (엔진 릴리스 빌드 포함)
+macos/make-app.sh                 # dist/Foldcpy.app
+```
+
+## 검증 환경
+
+- 에뮬레이터 AVD `foldcpy_test` (Android 15). 창 없이 켠다:
+  `~/Library/Android/sdk/emulator/emulator -avd foldcpy_test -no-window -no-audio -no-boot-anim`
+- 이 Mac에서는 화면 전체 캡처(`screencapture`)가 권한 때문에 안 된다. 대신:
+  - 엔진 화면: 제어 명령 `screenshot <경로>`
+  - 앱 화면: 환경 변수 `FOLDCPY_SNAPSHOT=<경로>`로 실행하면 창을 PNG로 저장
+  - 창 제목·크기: `osascript`의 System Events
+- 실제 갤럭시(One UI)에서는 아직 검증된 적이 없다.
+
+## 보고 형식
+
+작업을 마치면 다음을 짧게 보고한다.
+
+1. 바꾼 파일과 바꾼 내용
+2. 직접 확인한 것 (명령과 결과)
+3. 확인하지 못한 것, 추정으로 둔 것
+4. 다른 담당이 처리해야 할 것

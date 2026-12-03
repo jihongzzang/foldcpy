@@ -19,6 +19,7 @@ src = [
     'src/events.c',
     'src/file_pusher.c',
     'src/fold.c',
+    'src/fold_control.c',
     'src/fps_counter.c',
     'src/frame_buffer.c',
     'src/hwdec.c',

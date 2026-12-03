@@ -99,6 +99,7 @@ enum {
     OPT_FOLD,
     OPT_FOLD_COVER,
     OPT_FOLD_PRESETS,
+    OPT_FOLD_CONTROL,
     OPT_LIST_APPS,
     OPT_START_APP,
     OPT_SCREEN_OFF_TIMEOUT,
@@ -1098,6 +1099,13 @@ static const struct sc_option options[] = {
         .longopt_id = OPT_FOLD_COVER,
         .longopt = "fold-cover",
         .text = "Start folded (on the cover screen) when --fold is set.",
+    },
+    {
+        .longopt_id = OPT_FOLD_CONTROL,
+        .longopt = "fold-control",
+        .text = "Read fold commands from stdin and report the fold state on "
+                "stdout (used by the Foldcpy app). The program quits when "
+                "stdin is closed.",
     },
     {
         .longopt_id = OPT_FOLD_PRESETS,
@@ -3002,6 +3010,9 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
             case OPT_FOLD_PRESETS:
                 fold_presets_file = optarg;
                 break;
+            case OPT_FOLD_CONTROL:
+                opts->fold_control = true;
+                break;
             case OPT_START_APP:
                 opts->start_app = optarg;
                 break;
@@ -3269,6 +3280,11 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
 
     if (opts->fold_cover && !opts->fold) {
         LOGE("--fold-cover requires --fold");
+        return false;
+    }
+
+    if (opts->fold_control && !opts->fold) {
+        LOGE("--fold-control requires --fold");
         return false;
     }
 

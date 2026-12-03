@@ -20,6 +20,7 @@
 #include "demuxer.h"
 #include "events.h"
 #include "file_pusher.h"
+#include "fold_control.h"
 #include "hwdec.h"
 #include "keyboard_sdk.h"
 #include "mouse_sdk.h"
@@ -820,6 +821,7 @@ aoa_complete:
             .flex_display = options->flex_display,
             .fold = options->fold,
             .fold_cover = options->fold_cover,
+            .fold_control = options->fold_control,
             .controller = controller,
             .fp = fp,
             .kp = kp,
@@ -850,6 +852,12 @@ aoa_complete:
             goto end;
         }
         screen_initialized = true;
+
+        if (options->fold_control) {
+            if (!sc_fold_control_start(&s->screen)) {
+                goto end;
+            }
+        }
     }
 
     bool needs_video_decoder = options->video_playback;

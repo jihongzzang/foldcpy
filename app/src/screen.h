@@ -3,6 +3,8 @@
 
 #include "common.h"
 
+#include "fold.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <SDL3/SDL.h>
@@ -117,6 +119,9 @@ struct sc_screen {
         bool enabled;
         size_t index; // preset index
         bool cover; // folded (cover screen) or unfolded (main screen)
+        bool custom; // use custom_screen instead of the preset
+        struct sc_fold_screen custom_screen;
+        bool report; // write state changes to stdout (--fold-control)
     } fold;
 };
 
@@ -126,6 +131,7 @@ struct sc_screen_params {
     bool flex_display;
     const char *fold; // foldcpy: fold preset id, or NULL
     bool fold_cover;
+    bool fold_control;
 
     struct sc_controller *controller;
     struct sc_file_pusher *fp;
@@ -197,6 +203,25 @@ sc_screen_fold_toggle(struct sc_screen *screen);
 // foldcpy: switch to the next (delta = 1) or previous (delta = -1) fold preset
 void
 sc_screen_fold_cycle(struct sc_screen *screen, int delta);
+
+void
+sc_screen_fold_set_cover(struct sc_screen *screen, bool cover);
+
+void
+sc_screen_fold_set_preset(struct sc_screen *screen, size_t index);
+
+// foldcpy: set both the preset and the fold state
+void
+sc_screen_fold_set(struct sc_screen *screen, size_t index, bool cover);
+
+// foldcpy: switch to a custom screen size and density
+void
+sc_screen_fold_set_custom(struct sc_screen *screen, uint16_t width,
+                          uint16_t height, uint16_t dpi);
+
+// foldcpy: save the current frame as a PNG file
+bool
+sc_screen_save_screenshot(struct sc_screen *screen, const char *path);
 
 // resize window to optimal size (remove black borders)
 void

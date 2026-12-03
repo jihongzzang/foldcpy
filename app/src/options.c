@@ -124,6 +124,7 @@ const struct scrcpy_options scrcpy_options_default = {
     .flex_display = false,
     .fold = NULL,
     .fold_cover = false,
+    .fold_control = false,
     .ignore_video_encoder_constraints = false,
     .update_terminal_title = true,
 };

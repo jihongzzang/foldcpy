@@ -1,8 +1,13 @@
 #include "screen.h"
 
 #include <assert.h>
+#include <inttypes.h>
+#include <stdio.h>
 #include <string.h>
 #include <SDL3/SDL.h>
+#include <libavcodec/avcodec.h>
+#include <libavutil/hwcontext.h>
+#include <libavutil/pixfmt.h>
 
 #include "events.h"
 #include "fold.h"
@@ -344,16 +349,30 @@ end:
     sc_sdl_render_present(renderer);
 }
 
-static void
-sc_screen_fold_format_title(struct sc_screen *screen, char *buf, size_t len) {
+static const struct sc_fold_screen *
+sc_screen_fold_current(struct sc_screen *screen) {
     assert(screen->fold.enabled);
+    if (screen->fold.custom) {
+        return &screen->fold.custom_screen;
+    }
     const struct sc_fold_preset *preset =
         sc_fold_presets_get(screen->fold.index);
-    const struct sc_fold_screen *fs =
-        sc_fold_preset_screen(preset, screen->fold.cover);
+    return sc_fold_preset_screen(preset, screen->fold.cover);
+}
+
+static void
+sc_screen_fold_format_title(struct sc_screen *screen, char *buf, size_t len) {
+    const struct sc_fold_screen *fs = sc_screen_fold_current(screen);
     // Sizes in dp determine the layout selected by Android apps
     unsigned dp_w = (unsigned) fs->width * 160 / fs->dpi;
     unsigned dp_h = (unsigned) fs->height * 160 / fs->dpi;
+    if (screen->fold.custom) {
+        snprintf(buf, len, "Custom | %ux%u | %ux%udp @%udpi",
+                 fs->width, fs->height, dp_w, dp_h, fs->dpi);
+        return;
+    }
+    const struct sc_fold_preset *preset =
+        sc_fold_presets_get(screen->fold.index);
     snprintf(buf, len, "%s | %s %ux%u | %ux%udp @%udpi%s",
              preset->label, screen->fold.cover ? "COVER (folded)"
                                                : "MAIN (unfolded)",
@@ -365,10 +384,7 @@ static void
 sc_screen_fold_apply(struct sc_screen *screen) {
     assert(screen->fold.enabled);
 
-    const struct sc_fold_preset *preset =
-        sc_fold_presets_get(screen->fold.index);
-    const struct sc_fold_screen *fs =
-        sc_fold_preset_screen(preset, screen->fold.cover);
+    const struct sc_fold_screen *fs = sc_screen_fold_current(screen);
 
     char title[160];
     sc_screen_fold_format_title(screen, title, sizeof(title));
@@ -386,6 +402,15 @@ sc_screen_fold_apply(struct sc_screen *screen) {
     if (screen->window) {
         SDL_SetWindowTitle(screen->window, title);
     }
+
+    if (screen->fold.report) {
+        const char *id = screen->fold.custom
+                       ? "custom"
+                       : sc_fold_presets_get(screen->fold.index)->id;
+        printf("FOLDCPY state id=%s cover=%d width=%u height=%u dpi=%u\n",
+               id, screen->fold.cover ? 1 : 0, fs->width, fs->height, fs->dpi);
+        fflush(stdout);
+    }
 }
 
 void
@@ -393,6 +418,7 @@ sc_screen_fold_toggle(struct sc_screen *screen) {
     if (!screen->fold.enabled) {
         return;
     }
+    screen->fold.custom = false;
     screen->fold.cover = !screen->fold.cover;
     sc_screen_fold_apply(screen);
 }
@@ -404,8 +430,207 @@ sc_screen_fold_cycle(struct sc_screen *screen, int delta) {
     }
     size_t count = sc_fold_presets_count();
     assert(count);
+    screen->fold.custom = false;
     screen->fold.index = (screen->fold.index + count + delta) % count;
     sc_screen_fold_apply(screen);
+}
+
+void
+sc_screen_fold_set_cover(struct sc_screen *screen, bool cover) {
+    if (!screen->fold.enabled) {
+        return;
+    }
+    screen->fold.custom = false;
+    screen->fold.cover = cover;
+    sc_screen_fold_apply(screen);
+}
+
+void
+sc_screen_fold_set(struct sc_screen *screen, size_t index, bool cover) {
+    if (!screen->fold.enabled) {
+        return;
+    }
+    assert(index < sc_fold_presets_count());
+    screen->fold.custom = false;
+    screen->fold.index = index;
+    screen->fold.cover = cover;
+    sc_screen_fold_apply(screen);
+}
+
+void
+sc_screen_fold_set_preset(struct sc_screen *screen, size_t index) {
+    if (!screen->fold.enabled) {
+        return;
+    }
+    assert(index < sc_fold_presets_count());
+    screen->fold.custom = false;
+    screen->fold.index = index;
+    sc_screen_fold_apply(screen);
+}
+
+void
+sc_screen_fold_set_custom(struct sc_screen *screen, uint16_t width,
+                          uint16_t height, uint16_t dpi) {
+    if (!screen->fold.enabled) {
+        return;
+    }
+    screen->fold.custom = true;
+    screen->fold.custom_screen.width = width;
+    screen->fold.custom_screen.height = height;
+    screen->fold.custom_screen.dpi = dpi;
+    sc_screen_fold_apply(screen);
+}
+
+static inline uint8_t
+clamp_u8(int v) {
+    return v < 0 ? 0 : v > 255 ? 255 : v;
+}
+
+// Convert a YUV420P or NV12 frame to packed RGB24
+static bool
+frame_to_rgb24(const AVFrame *src, AVFrame *dst) {
+    bool nv12 = src->format == AV_PIX_FMT_NV12;
+    if (!nv12 && src->format != AV_PIX_FMT_YUV420P
+              && src->format != AV_PIX_FMT_YUVJ420P) {
+        LOGE("Screenshot: unsupported pixel format %d", src->format);
+        return false;
+    }
+
+    bool full = src->color_range == AVCOL_RANGE_JPEG
+             || src->format == AV_PIX_FMT_YUVJ420P;
+    bool bt709 = src->colorspace == AVCOL_SPC_BT709;
+
+    // Fixed-point (16.16) coefficients
+    int y_mul = full ? 65536 : 76309; // 255/219
+    int y_off = full ? 0 : 16;
+    double c_scale = full ? 1.0 : 255.0 / 224.0;
+    double kr = bt709 ? 0.2126 : 0.299;
+    double kb = bt709 ? 0.0722 : 0.114;
+    double kg = 1.0 - kr - kb;
+    int rv = (int) (2.0 * (1.0 - kr) * c_scale * 65536);
+    int bu = (int) (2.0 * (1.0 - kb) * c_scale * 65536);
+    int gu = (int) (2.0 * (1.0 - kb) * kb / kg * c_scale * 65536);
+    int gv = (int) (2.0 * (1.0 - kr) * kr / kg * c_scale * 65536);
+
+    for (int y = 0; y < src->height; ++y) {
+        const uint8_t *py = src->data[0] + (size_t) y * src->linesize[0];
+        const uint8_t *pu, *pv;
+        if (nv12) {
+            pu = src->data[1] + (size_t) (y / 2) * src->linesize[1];
+            pv = pu + 1;
+        } else {
+            pu = src->data[1] + (size_t) (y / 2) * src->linesize[1];
+            pv = src->data[2] + (size_t) (y / 2) * src->linesize[2];
+        }
+        uint8_t *out = dst->data[0] + (size_t) y * dst->linesize[0];
+        for (int x = 0; x < src->width; ++x) {
+            int cx = nv12 ? (x / 2) * 2 : x / 2;
+            int yy = (py[x] - y_off) * y_mul;
+            int u = pu[cx] - 128;
+            int v = pv[cx] - 128;
+            out[3 * x] = clamp_u8((yy + rv * v + 32768) >> 16);
+            out[3 * x + 1] = clamp_u8((yy - gu * u - gv * v + 32768) >> 16);
+            out[3 * x + 2] = clamp_u8((yy + bu * u + 32768) >> 16);
+        }
+    }
+    return true;
+}
+
+bool
+sc_screen_save_screenshot(struct sc_screen *screen, const char *path) {
+    const AVFrame *frame = screen->frame;
+    if (!screen->video || !frame || !frame->width || !frame->height) {
+        LOGW("Screenshot: no frame available");
+        return false;
+    }
+
+    bool ok = false;
+    AVFrame *sw = NULL;
+    AVFrame *rgb = NULL;
+    AVCodecContext *ctx = NULL;
+    AVPacket *packet = NULL;
+    FILE *f = NULL;
+
+    if (frame->hw_frames_ctx) {
+        // Download the frame from the hardware decoder
+        sw = av_frame_alloc();
+        if (!sw || av_hwframe_transfer_data(sw, frame, 0) < 0) {
+            LOGE("Screenshot: could not download the hardware frame");
+            goto end;
+        }
+        av_frame_copy_props(sw, frame);
+        frame = sw;
+    }
+
+    rgb = av_frame_alloc();
+    if (!rgb) {
+        LOG_OOM();
+        goto end;
+    }
+    rgb->format = AV_PIX_FMT_RGB24;
+    rgb->width = frame->width;
+    rgb->height = frame->height;
+    if (av_frame_get_buffer(rgb, 0) < 0) {
+        LOG_OOM();
+        goto end;
+    }
+
+    if (!frame_to_rgb24(frame, rgb)) {
+        goto end;
+    }
+
+    const AVCodec *codec = avcodec_find_encoder(AV_CODEC_ID_PNG);
+    if (!codec) {
+        LOGE("Screenshot: PNG encoder not found");
+        goto end;
+    }
+    ctx = avcodec_alloc_context3(codec);
+    if (!ctx) {
+        LOG_OOM();
+        goto end;
+    }
+    ctx->width = rgb->width;
+    ctx->height = rgb->height;
+    ctx->pix_fmt = AV_PIX_FMT_RGB24;
+    ctx->time_base = (AVRational) {1, 1};
+    if (avcodec_open2(ctx, codec, NULL) < 0) {
+        LOGE("Screenshot: could not open the PNG encoder");
+        goto end;
+    }
+
+    packet = av_packet_alloc();
+    if (!packet) {
+        LOG_OOM();
+        goto end;
+    }
+    if (avcodec_send_frame(ctx, rgb) < 0
+            || avcodec_send_frame(ctx, NULL) < 0
+            || avcodec_receive_packet(ctx, packet) < 0) {
+        LOGE("Screenshot: could not encode the frame");
+        goto end;
+    }
+
+    f = fopen(path, "wb");
+    if (!f) {
+        LOGE("Screenshot: could not open %s", path);
+        goto end;
+    }
+    ok = fwrite(packet->data, 1, packet->size, f) == (size_t) packet->size;
+    if (ok) {
+        LOGI("Screenshot saved: %s (%dx%d)", path, rgb->width, rgb->height);
+    } else {
+        LOGE("Screenshot: could not write %s", path);
+    }
+
+end:
+    if (f) {
+        fclose(f);
+    }
+    av_packet_free(&packet);
+    avcodec_free_context(&ctx);
+    av_frame_free(&rgb);
+    av_frame_free(&sw);
+    return ok;
 }
 
 static void
@@ -605,6 +830,8 @@ sc_screen_init(struct sc_screen *screen,
         screen->fold.enabled = true;
         screen->fold.index = fold_index;
         screen->fold.cover = params->fold_cover;
+        screen->fold.custom = false;
+        screen->fold.report = params->fold_control;
     }
 
     screen->bg.r = (params->background_color >> 16) & 0xFF;
@@ -888,6 +1115,11 @@ sc_screen_show_initial_window(struct sc_screen *screen) {
     screen->window_shown = true;
     sc_sdl_show_window(screen->window);
     sc_screen_update_content_rect(screen);
+
+    if (screen->fold.enabled && screen->fold.report) {
+        printf("FOLDCPY ready\n");
+        fflush(stdout);
+    }
 }
 
 void
@@ -1050,6 +1282,12 @@ sc_screen_apply_frame(struct sc_screen *screen, bool can_resize) {
 
         // frame dimension changed
         screen->frame_size = new_frame_size;
+
+        if (screen->fold.enabled && screen->fold.report) {
+            printf("FOLDCPY frame %" PRIu32 "x%" PRIu32 "\n",
+                   new_frame_size.width, new_frame_size.height);
+            fflush(stdout);
+        }
 
         struct sc_size new_content_size =
             get_oriented_size(new_frame_size, screen->orientation);

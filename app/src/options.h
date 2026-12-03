@@ -373,6 +373,7 @@ struct scrcpy_options {
     bool flex_display;
     const char *fold; // foldcpy: fold preset id, or NULL
     bool fold_cover; // foldcpy: start folded (on the cover screen)
+    bool fold_control; // foldcpy: read fold commands from stdin
     bool ignore_video_encoder_constraints;
     bool update_terminal_title;
 };
