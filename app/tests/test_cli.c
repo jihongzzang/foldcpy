@@ -1,9 +1,12 @@
 #include "common.h"
 
 #include <assert.h>
+#include <inttypes.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "cli.h"
+#include "fold.h"
 #include "options.h"
 
 static void test_flag_version(void) {
@@ -121,6 +124,73 @@ static void test_options2(void) {
     assert(opts->record_format == SC_RECORD_FORMAT_MP4);
 }
 
+// foldcpy
+static bool parse_fold_args(int argc, char *argv[],
+                            struct scrcpy_options *out) {
+    struct scrcpy_cli_args args = {
+        .opts = scrcpy_options_default,
+        .help = false,
+        .version = false,
+    };
+    bool ok = scrcpy_parse_args(&args, argc, argv);
+    *out = args.opts;
+    return ok;
+}
+
+static void fold_screen_string(const char *id, bool cover, char *buf,
+                               size_t len) {
+    int index = sc_fold_presets_find(id);
+    assert(index != -1);
+    const struct sc_fold_screen *fs =
+        sc_fold_preset_screen(sc_fold_presets_get(index), cover);
+    snprintf(buf, len, "%" PRIu16 "x%" PRIu16 "/%" PRIu16,
+             fs->width, fs->height, fs->dpi);
+}
+
+static void test_fold_virtual(void) {
+    char *argv[] = {"scrcpy", "--fold=fold8"};
+    struct scrcpy_options opts;
+    bool ok = parse_fold_args(ARRAY_LEN(argv), argv, &opts);
+    assert(ok);
+
+    char expected[32];
+    fold_screen_string("fold8", false, expected, sizeof(expected));
+    assert(opts.new_display);
+    assert(!strcmp(opts.new_display, expected));
+    assert(!opts.fold_physical);
+}
+
+static void test_fold_physical(void) {
+    char *argv[] = {"scrcpy", "--fold=fold8", "--fold-cover",
+                    "--fold-physical", "--fold-control"};
+    struct scrcpy_options opts;
+    bool ok = parse_fold_args(ARRAY_LEN(argv), argv, &opts);
+    assert(ok);
+
+    char expected[32];
+    fold_screen_string("fold8", true, expected, sizeof(expected));
+    // The main display is mirrored, no virtual display is created
+    assert(!opts.new_display);
+    assert(opts.display_id == 0);
+    assert(opts.fold_physical);
+    assert(!strcmp(opts.fold_physical, expected));
+    assert(opts.fold_control);
+    assert(opts.fold_cover);
+}
+
+static void test_fold_physical_invalid(void) {
+    struct scrcpy_options opts;
+
+    char *argv1[] = {"scrcpy", "--fold-physical"};
+    assert(!parse_fold_args(ARRAY_LEN(argv1), argv1, &opts));
+
+    char *argv2[] = {"scrcpy", "--fold", "--fold-physical", "--no-cleanup"};
+    assert(!parse_fold_args(ARRAY_LEN(argv2), argv2, &opts));
+
+    char *argv3[] = {"scrcpy", "--fold", "--fold-physical", "--display-id=1"};
+    assert(!parse_fold_args(ARRAY_LEN(argv3), argv3, &opts));
+}
+
 static void test_parse_shortcut_mods(void) {
     uint8_t mods;
     bool ok;
@@ -158,5 +228,8 @@ int main(int argc, char *argv[]) {
     test_options();
     test_options2();
     test_parse_shortcut_mods();
+    test_fold_virtual();
+    test_fold_physical();
+    test_fold_physical_invalid();
     return 0;
 }

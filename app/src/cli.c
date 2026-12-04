@@ -100,6 +100,7 @@ enum {
     OPT_FOLD_COVER,
     OPT_FOLD_PRESETS,
     OPT_FOLD_CONTROL,
+    OPT_FOLD_PHYSICAL,
     OPT_LIST_APPS,
     OPT_START_APP,
     OPT_SCREEN_OFF_TIMEOUT,
@@ -1106,6 +1107,21 @@ static const struct sc_option options[] = {
         .text = "Read fold commands from stdin and report the fold state on "
                 "stdout (used by the Foldcpy app). The program quits when "
                 "stdin is closed.",
+    },
+    {
+        .longopt_id = OPT_FOLD_PHYSICAL,
+        .longopt = "fold-physical",
+        .text = "With --fold, override the size and density of the main "
+                "display of the device (like \"adb shell wm size\" and "
+                "\"adb shell wm density\") and mirror it, instead of "
+                "creating a virtual display. The system UI (status bar, "
+                "navigation bar, launcher) is then drawn as on a real "
+                "device.\n"
+                "The overrides apply to the screen which is active on the "
+                "device (on a foldable device, the cover or the main screen, "
+                "depending on its physical state). The original values are "
+                "restored when scrcpy exits, even if it is killed or if the "
+                "device is disconnected.",
     },
     {
         .longopt_id = OPT_FOLD_PRESETS,
@@ -2602,6 +2618,7 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
     struct scrcpy_options *opts = &args->opts;
 
     const char *fold_presets_file = NULL;
+    bool fold_physical = false; // foldcpy
 
     optind = 0; // reset to start from the first argument in tests
 
@@ -3013,6 +3030,9 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
             case OPT_FOLD_CONTROL:
                 opts->fold_control = true;
                 break;
+            case OPT_FOLD_PHYSICAL:
+                fold_physical = true;
+                break;
             case OPT_START_APP:
                 opts->start_app = optarg;
                 break;
@@ -3288,6 +3308,11 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
         return false;
     }
 
+    if (fold_physical && !opts->fold) {
+        LOGE("--fold-physical requires --fold");
+        return false;
+    }
+
     if (opts->fold) {
         if (!strcmp(opts->fold, "list")) {
             sc_fold_presets_print();
@@ -3321,7 +3346,22 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
         snprintf(fold_new_display, sizeof(fold_new_display),
                  "%" PRIu16 "x%" PRIu16 "/%" PRIu16,
                  fs->width, fs->height, fs->dpi);
-        opts->new_display = fold_new_display;
+        if (fold_physical) {
+            if (!opts->cleanup) {
+                LOGE("--fold-physical requires the cleanup (the original "
+                     "display size and density are restored on cleanup)");
+                return false;
+            }
+            if (opts->video_source != SC_VIDEO_SOURCE_DISPLAY) {
+                LOGE("--fold-physical is only available with "
+                     "--video-source=display");
+                return false;
+            }
+            // Mirror the main display, overridden by the server
+            opts->fold_physical = fold_new_display;
+        } else {
+            opts->new_display = fold_new_display;
+        }
 
         if (!preset->verified) {
             LOGW("%s: some values (typically the density) are estimated. "

@@ -1,6 +1,7 @@
 package com.genymobile.scrcpy;
 
 import com.genymobile.scrcpy.device.Device;
+import com.genymobile.scrcpy.fold.FoldPhysicalCleanUp;
 import com.genymobile.scrcpy.util.Ln;
 import com.genymobile.scrcpy.util.Settings;
 import com.genymobile.scrcpy.util.SettingsException;
@@ -208,6 +209,8 @@ public final class CleanUp {
         // Dynamic option
         boolean restoreDisplayPower = false;
 
+        FoldPhysicalCleanUp foldPhysicalCleanUp = FoldPhysicalCleanUp.prepare(); // foldcpy: while the server is alive
+
         try {
             // Wait for the server to die
             int msg;
@@ -265,6 +268,9 @@ public final class CleanUp {
                 Device.setDisplayPower(targetDisplayId, true);
             }
         }
+
+        // foldcpy: last, because it may wait for the device to be folded or unfolded
+        foldPhysicalCleanUp.restore();
 
         System.exit(0);
     }

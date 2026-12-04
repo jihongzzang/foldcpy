@@ -12,6 +12,7 @@ import com.genymobile.scrcpy.control.Controller;
 import com.genymobile.scrcpy.device.DesktopConnection;
 import com.genymobile.scrcpy.device.Device;
 import com.genymobile.scrcpy.device.Streamer;
+import com.genymobile.scrcpy.fold.FoldPhysicalDisplay;
 import com.genymobile.scrcpy.model.ConfigurationException;
 import com.genymobile.scrcpy.model.NewDisplay;
 import com.genymobile.scrcpy.opengl.OpenGLRunner;
@@ -99,6 +100,11 @@ public final class Server {
         boolean sendDummyByte = options.getSendDummyByte();
 
         Workarounds.apply();
+
+        if (options.getFoldPhysical() != null) {
+            // foldcpy: override the default display before capturing it
+            FoldPhysicalDisplay.start(options);
+        }
 
         List<AsyncProcessor> asyncProcessors = new ArrayList<>();
 

@@ -69,6 +69,7 @@ public class Options {
     private boolean vdSystemDecorations = true;
     private boolean flexDisplay;
     private boolean foldDisplay;
+    private NewDisplay foldPhysical; // foldcpy: initial screen of --fold-physical
 
     private boolean keepActive;
     private boolean ignoreVideoEncoderConstraints;
@@ -278,6 +279,10 @@ public class Options {
 
     public boolean getFoldDisplay() {
         return foldDisplay;
+    }
+
+    public NewDisplay getFoldPhysical() {
+        return foldPhysical;
     }
 
     public boolean getIgnoreVideoEncoderConstraints() {
@@ -540,6 +545,9 @@ public class Options {
                     break;
                 case "fold_display":
                     options.foldDisplay = Boolean.parseBoolean(value);
+                    break;
+                case "fold_physical":
+                    options.foldPhysical = parseNewDisplay(value);
                     break;
                 case "capture_orientation":
                     Pair<Orientation.Lock, Orientation> pair = parseCaptureOrientation(value);

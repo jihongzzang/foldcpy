@@ -483,7 +483,9 @@ scrcpy(struct scrcpy_options *options) {
         .vd_system_decorations = options->vd_system_decorations,
         .keep_active = options->keep_active,
         .flex_display = options->flex_display,
-        .fold_display = options->fold && options->control,
+        .fold_display = options->fold && options->control
+                     && !options->fold_physical,
+        .fold_physical = options->fold_physical,
         .ignore_video_encoder_constraints =
             options->ignore_video_encoder_constraints,
         .list = options->list,

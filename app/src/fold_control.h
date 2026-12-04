@@ -48,6 +48,26 @@ struct sc_screen;
 // the virtual display always has exactly this size and density. The id is
 // "custom" for a screen set by the "size" command.
 //
+// With --fold-physical, there is no virtual display: the requested size and
+// density are applied as overrides of the default display of the device (like
+// "wm size" and "wm density"), and this display is mirrored. The commands and
+// events are the same, with these differences:
+//  - the overrides apply to the panel which is active on the device when the
+//    screen is requested. "fold"/"unfold" only select the cover or the main
+//    screen of the preset: they never fold the device. On a real foldable
+//    device, folding or unfolding it physically switches to the other panel,
+//    which keeps its own override (none, unless one was requested while it
+//    was active), and no event reports it (only a "frame" event, if the
+//    video size changes);
+//  - the device may adjust the requested size (WindowManager limits each
+//    dimension to [200, 2 x the native size of the panel]): the "state" event
+//    still reports the requested values, compare with the "frame" event;
+//  - the original size and density of each panel are restored when the
+//    program exits, even if it is killed or the device is disconnected (by
+//    the scrcpy clean up process on the device). If a panel is not active at
+//    that time (the device has been folded or unfolded), it is restored as
+//    soon as it becomes active again.
+//
 // "frame" is written once after "ready", then each time the size of the
 // received video changes. It is the size of the video in pixels, which is
 // also the size of the screenshots. It is normally equal to the state size

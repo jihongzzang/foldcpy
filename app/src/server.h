@@ -76,6 +76,7 @@ struct sc_server_params {
     bool keep_active;
     bool flex_display;
     bool fold_display;
+    const char *fold_physical; // foldcpy
     bool ignore_video_encoder_constraints;
     uint8_t list;
 };

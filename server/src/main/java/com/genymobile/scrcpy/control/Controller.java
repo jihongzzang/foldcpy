@@ -6,6 +6,7 @@ import com.genymobile.scrcpy.CleanUp;
 import com.genymobile.scrcpy.Options;
 import com.genymobile.scrcpy.device.Device;
 import com.genymobile.scrcpy.display.DisplayInfo;
+import com.genymobile.scrcpy.fold.FoldPhysicalDisplay;
 import com.genymobile.scrcpy.model.DeviceApp;
 import com.genymobile.scrcpy.model.Point;
 import com.genymobile.scrcpy.model.Position;
@@ -884,6 +885,12 @@ public class Controller implements AsyncProcessor, VirtualDisplayListener {
     }
 
     private void resizeDisplay(int width, int height, int dpi) {
+        FoldPhysicalDisplay foldPhysicalDisplay = FoldPhysicalDisplay.get();
+        if (foldPhysicalDisplay != null) {
+            // foldcpy: --fold-physical overrides the default display instead of resizing a virtual display
+            foldPhysicalDisplay.request(width, height, dpi);
+            return;
+        }
         NewDisplayCapture newDisplayCapture = (NewDisplayCapture) surfaceCapture;
         newDisplayCapture.requestResize(width, height, dpi);
     }

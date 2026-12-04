@@ -427,6 +427,9 @@ execute_server(struct sc_server *server,
     if (params->fold_display) {
         ADD_PARAM("fold_display=true");
     }
+    if (params->fold_physical) {
+        ADD_PARAM("fold_physical=%s", params->fold_physical);
+    }
     if (params->ignore_video_encoder_constraints) {
         ADD_PARAM("ignore_video_encoder_constraints=true");
     }

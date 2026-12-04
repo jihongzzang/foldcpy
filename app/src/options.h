@@ -374,6 +374,9 @@ struct scrcpy_options {
     const char *fold; // foldcpy: fold preset id, or NULL
     bool fold_cover; // foldcpy: start folded (on the cover screen)
     bool fold_control; // foldcpy: read fold commands from stdin
+    // foldcpy: override the default display instead of creating a virtual
+    // display (--fold-physical): "<w>x<h>/<dpi>" initial screen, or NULL
+    const char *fold_physical;
     bool ignore_video_encoder_constraints;
     bool update_terminal_title;
 };
