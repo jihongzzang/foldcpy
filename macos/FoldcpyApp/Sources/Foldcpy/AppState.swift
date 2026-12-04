@@ -74,7 +74,13 @@ final class AppState: ObservableObject {
 
     // Fold screens
     @Published var presets: [Preset] = []
-    @Published var selectedPresetID: String?
+    @Published var selectedPresetID: String? {
+        didSet {
+            if selectedPresetID != oldValue {
+                focusGallery(on: selectedPresetID)
+            }
+        }
+    }
     @Published var cover = false
     /// Non-nil while a custom screen (not a preset) is displayed
     @Published var customScreen: Screen?
@@ -114,8 +120,16 @@ final class AppState: ObservableObject {
     @Published private(set) var resettingScreen = false
 
     // Captures
-    @Published var captures: [Capture] = []
+    @Published var captures: [Capture] = [] {
+        didSet { validateCaptureDetail() }
+    }
     @Published var captureProgress: CaptureProgress?
+    /// The capture shown large over the gallery (nil: the gallery)
+    @Published var captureDetail: CaptureDetail?
+    /// The device whose cards the gallery highlights. It follows the device
+    /// list, and the detail view while running (where choosing a device
+    /// would change the phone screen).
+    @Published var galleryFocusID: String?
     /// Size of the gallery relative to "every capture fits in the window"
     @Published var galleryZoom = 1.0
     static let galleryZooms = [1.0, 1.5, 2.0, 3.0, 4.0]
@@ -328,6 +342,21 @@ final class AppState: ObservableObject {
             if let zoom = ProcessInfo.processInfo.environment["FOLDCPY_GALLERY_ZOOM"].flatMap(Double.init),
                Self.galleryZooms.contains(zoom) {
                 galleryZoom = zoom
+            }
+            // FOLDCPY_SELECT_PRESET: select a device of the list 2 seconds
+            // after launch (after FOLDCPY_WINDOW_SIZE), like a click, to see
+            // the highlighted cards and the scrolling to them
+            if let id = ProcessInfo.processInfo.environment["FOLDCPY_SELECT_PRESET"],
+               let preset = presets.first(where: { $0.id == id }) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                    self?.select(preset)
+                }
+            }
+            // FOLDCPY_CAPTURE_DETAIL: <preset id> or "custom", to see the
+            // detail view of a capture
+            if let id = ProcessInfo.processInfo.environment["FOLDCPY_CAPTURE_DETAIL"],
+               let capture = captures.first(where: { id == "custom" ? $0.presetID == nil : $0.presetID == id }) {
+                openCaptureDetail(capture)
             }
         }
         await refreshDevices()
@@ -683,6 +712,9 @@ final class AppState: ObservableObject {
         guard !busy else { return }
         selectedPresetID = preset.id
         customScreen = nil
+        // Also when the device was already selected: the highlight may have
+        // moved with the detail view
+        focusGallery(on: preset.id)
         if running {
             engine?.send("set \(preset.id) \(cover ? "cover" : "main")")
         }
@@ -1006,6 +1038,7 @@ final class AppState: ObservableObject {
                 + "‘03 Galaxy Z Fold8 펼침.png’ 형식인 PNG만 불러옵니다."
             return
         }
+        captureDetail = nil
         captures = loaded
         captureDir = nil
         loadedCaptureDir = dir
@@ -1025,6 +1058,7 @@ final class AppState: ObservableObject {
     func zoomGallery(_ delta: Int) {
         guard canZoomGallery(delta), let index = Self.galleryZooms.firstIndex(of: galleryZoom) else { return }
         mainTab = .compare
+        captureDetail = nil
         galleryZoom = Self.galleryZooms[index + delta]
     }
 
@@ -1033,6 +1067,7 @@ final class AppState: ObservableObject {
     /// Back to every capture fitting in the window.
     func fitGallery() {
         mainTab = .compare
+        captureDetail = nil
         galleryZoom = 1.0
     }
 

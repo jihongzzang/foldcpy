@@ -227,9 +227,16 @@ struct BottomBar: View {
 
     private func hints(full: Bool) -> some View {
         HStack(spacing: 4) {
-            hint(.toggleFold, title: "접기/펼치기")
-            hint(.captureCurrent, title: full ? "현재 화면 캡처" : "캡처")
-            hint(.captureAll, title: full ? "모든 기종 캡처" : "모두 캡처")
+            if state.detailVisible {
+                // The keys of the detail view
+                hint(.previousCapture, title: full ? "이전 기종" : "이전")
+                hint(.nextCapture, title: full ? "다음 기종" : "다음")
+                hint(.closeCaptureDetail, title: "닫기")
+            } else {
+                hint(.toggleFold, title: "접기/펼치기")
+                hint(.captureCurrent, title: full ? "현재 화면 캡처" : "캡처")
+                hint(.captureAll, title: full ? "모든 기종 캡처" : "모두 캡처")
+            }
             KeyHint(keys: ["⌘", "K"], title: "동작", enabled: true, active: state.showActions) {
                 state.toggleActions()
             }
@@ -576,18 +583,7 @@ private struct ScreenReadout: View {
                             .foregroundStyle(Theme.text2)
                             .lineLimit(1)
                     }
-                    HStack(alignment: .top, spacing: 0) {
-                        stat("픽셀", screen.pixelText, unit: "px")
-                        stat("dp", screen.dpPlainText, unit: "dp")
-                        stat("밀도", String(screen.dpi), unit: "dpi")
-                            .frame(width: 62, alignment: .leading)
-                    }
-                    HStack(spacing: 6) {
-                        sizeClass("너비", screen.widthClass)
-                        sizeClass("높이", screen.heightClass)
-                        Spacer(minLength: 0)
-                    }
-                    .help("Android Window Size Class입니다. 너비 600·840dp, 높이 480·900dp가 경계입니다.")
+                    ScreenStats(screen: screen)
                     if let video = state.videoDownscaled {
                         DownscaleNote(text: "영상 축소됨 \(Int(video.width))×\(Int(video.height))")
                     }
@@ -616,6 +612,42 @@ private struct ScreenReadout: View {
         }
         let name = state.selectedPreset?.label ?? ""
         return "\(name) · \(state.cover ? "접힘" : "펼침")"
+    }
+}
+
+/// Pixels, dp, density and window size classes of a screen (the readout of
+/// the sidebar and of the detail view).
+struct ScreenStats: View {
+    let screen: Screen
+    /// Pixels on their own line, for a narrow column
+    var stacked = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if stacked {
+                VStack(alignment: .leading, spacing: 6) {
+                    stat("픽셀", screen.pixelText, unit: "px")
+                    HStack(alignment: .top, spacing: 0) {
+                        stat("dp", screen.dpPlainText, unit: "dp")
+                        stat("밀도", String(screen.dpi), unit: "dpi")
+                            .frame(width: 62, alignment: .leading)
+                    }
+                }
+            } else {
+                HStack(alignment: .top, spacing: 0) {
+                    stat("픽셀", screen.pixelText, unit: "px")
+                    stat("dp", screen.dpPlainText, unit: "dp")
+                    stat("밀도", String(screen.dpi), unit: "dpi")
+                        .frame(width: 62, alignment: .leading)
+                }
+            }
+            HStack(spacing: 6) {
+                sizeClass("너비", screen.widthClass)
+                sizeClass("높이", screen.heightClass)
+                Spacer(minLength: 0)
+            }
+            .help("Android Window Size Class입니다. 너비 600·840dp, 높이 480·900dp가 경계입니다.")
+        }
     }
 
     private func stat(_ label: String, _ value: String, unit: String) -> some View {
@@ -969,6 +1001,8 @@ struct MainAreaView: View {
                     state.mainTab = tab
                 }
                 switch state.mainTab {
+                case .compare where state.captureDetail != nil:
+                    CaptureDetailToolbar()
                 case .compare:
                     CompareToolbar()
                 case .log:
@@ -1090,9 +1124,22 @@ struct CompareView: View {
             if state.captures.isEmpty {
                 emptyState
             } else {
-                GalleryView(captures: state.captures, zoom: state.galleryZoom)
+                ZStack {
+                    // Kept under the detail view, so that its scroll
+                    // position stays
+                    let detail = state.captureDetail != nil
+                    GalleryView(captures: state.captures, zoom: state.galleryZoom)
+                        .opacity(detail ? 0 : 1)
+                        .allowsHitTesting(!detail)
+                        .accessibilityHidden(detail)
+                    if detail {
+                        CaptureDetailView()
+                            .transition(.opacity)
+                    }
+                }
             }
         }
+        .animation(Theme.fade, value: state.captureDetail)
         .animation(Theme.fade, value: state.busy)
         .animation(Theme.fade, value: state.captures.count)
         .animation(Theme.fade, value: state.galleryZoom)
@@ -1356,8 +1403,33 @@ private struct GalleryView: View {
                         withAnimation(Theme.fade) { proxy.scrollTo(last) }
                     }
                 }
+                // The cards of the device chosen in the list (or in the
+                // detail view). Not during a capture-all run, which shows
+                // the new cards.
+                .onChange(of: state.galleryFocusID) { id in
+                    guard !state.busy, let target = focusTarget(id, sections) else { return }
+                    withAnimation(Theme.fade) { proxy.scrollTo(target) }
+                }
+                .onChange(of: zoom) { _ in
+                    guard let target = focusTarget(state.galleryFocusID, sections) else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        withAnimation(Theme.fade) { proxy.scrollTo(target) }
+                    }
+                }
+                .onAppear {
+                    guard let target = focusTarget(state.galleryFocusID, sections) else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        proxy.scrollTo(target)
+                    }
+                }
             }
         }
+    }
+
+    /// The first card of the device (unfolded comes first).
+    private func focusTarget(_ id: String?, _ sections: [GallerySection]) -> UUID? {
+        guard let id else { return nil }
+        return sections.flatMap(\.captures).first { $0.presetID == id }?.id
     }
 
     private func sectionView(_ section: GallerySection, scale: CGFloat, width: CGFloat) -> some View {
@@ -1380,7 +1452,9 @@ private struct GalleryView: View {
                     let imageHeight = GalleryLayout.imageHeight(row, scale: scale)
                     HStack(alignment: .top, spacing: GalleryLayout.spacing) {
                         ForEach(row) { capture in
-                            CaptureCard(capture: capture, scale: scale, imageAreaHeight: imageHeight)
+                            CaptureCard(capture: capture, scale: scale, imageAreaHeight: imageHeight,
+                                        highlighted: capture.presetID != nil
+                                            && capture.presetID == state.galleryFocusID)
                                 .id(capture.id)
                                 .transition(.opacity)
                         }
@@ -1392,9 +1466,12 @@ private struct GalleryView: View {
 }
 
 private struct CaptureCard: View {
+    @EnvironmentObject private var state: AppState
     let capture: Capture
     let scale: CGFloat
     let imageAreaHeight: CGFloat
+    /// The device chosen in the list
+    let highlighted: Bool
     @State private var hovered = false
 
     var body: some View {
@@ -1404,7 +1481,7 @@ private struct CaptureCard: View {
 
         VStack(alignment: .leading, spacing: GalleryLayout.imageCaptionGap) {
             Button {
-                NSWorkspace.shared.open(capture.url)
+                state.openCaptureDetail(capture)
             } label: {
                 Image(nsImage: capture.image)
                     .resizable()
@@ -1412,19 +1489,22 @@ private struct CaptureCard: View {
                     .frame(width: width, height: height)
                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .strokeBorder(Color.white.opacity(hovered ? 0.32 : 0.14)))
+                        .strokeBorder(highlighted ? Theme.accent : Color.white.opacity(hovered ? 0.32 : 0.14),
+                                      lineWidth: highlighted ? 2 : 1))
             }
             .buttonStyle(.plain)
             .onHover { hovered = $0 }
             .animation(Theme.fade, value: hovered)
-            .help("\(capture.deviceLabel) \(capture.stateLabel) · 클릭하면 PNG 파일을 엽니다")
-            .axLabel("\(capture.deviceLabel) \(capture.stateLabel) 캡처 열기")
+            .animation(Theme.fade, value: highlighted)
+            .help("\(capture.deviceLabel) \(capture.stateLabel) · 클릭하면 크게 봅니다")
+            .axLabel("\(capture.deviceLabel) \(capture.stateLabel) 크게 보기")
+            .accessibilityAddTraits(highlighted ? .isSelected : [])
             .frame(height: imageAreaHeight, alignment: .bottom)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(capture.presetID == nil ? capture.deviceLabel : capture.shortDeviceLabel)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(highlighted ? Theme.accent : Theme.text)
                 Text("\(screen.dpPlainText) dp")
                     .font(.system(size: 10).monospacedDigit())
                     .foregroundStyle(Theme.text2)

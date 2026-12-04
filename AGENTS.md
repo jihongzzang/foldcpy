@@ -77,6 +77,9 @@ macos/make-app.sh                 # dist/Foldcpy.app
   - `FOLDCPY_LOAD_CAPTURES=<폴더>`: 시작할 때 그 캡처 폴더를 `비교`에 불러온다.
     `open --env`로 번들 앱에도 넘길 수 있다.
   - `FOLDCPY_GALLERY_ZOOM=<1|1.5|2|3|4>`: `비교`의 확대 배율(1은 창에 맞춤).
+  - `FOLDCPY_CAPTURE_DETAIL=<기종 ID|custom>`: 캡처를 불러온 직후 그 기종의 크게 보기를 연다
+    (`FOLDCPY_LOAD_CAPTURES`와 함께).
+  - `FOLDCPY_SELECT_PRESET=<기종 ID>`: 시작 2초 뒤 목록에서 그 기종을 고른다(클릭과 같은 경로).
   - `FOLDCPY_WINDOW_SIZE=<w>x<h>`: `FOLDCPY_SNAPSHOT`과 함께 쓸 때만 창 크기를 고정한다.
   - 창 제목·크기: `osascript`의 System Events
   - 앱의 버튼은 `AXIdentifier`(접근성 레이블과 같은 문자열)로 찾는다. 이름으로는

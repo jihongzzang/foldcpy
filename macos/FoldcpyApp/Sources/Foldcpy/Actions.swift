@@ -15,6 +15,11 @@ enum AppAction: String, CaseIterable, Identifiable {
     case zoomOut
     case zoomIn
     case zoomFit
+    case showCaptureDetail
+    case previousCapture
+    case nextCapture
+    case openCaptureInPreview
+    case closeCaptureDetail
     case loadCaptures
     case revealCaptures
     case clearCaptures
@@ -41,6 +46,11 @@ enum AppAction: String, CaseIterable, Identifiable {
         case .zoomOut: return "minus.magnifyingglass"
         case .zoomIn: return "plus.magnifyingglass"
         case .zoomFit: return "arrow.up.left.and.down.right.magnifyingglass"
+        case .showCaptureDetail: return "arrow.up.left.and.arrow.down.right"
+        case .previousCapture: return "chevron.left"
+        case .nextCapture: return "chevron.right"
+        case .openCaptureInPreview: return "arrow.up.forward.app"
+        case .closeCaptureDetail: return "xmark"
         case .loadCaptures: return "tray.and.arrow.down"
         case .revealCaptures: return "folder"
         case .clearCaptures: return "trash"
@@ -68,6 +78,11 @@ enum AppAction: String, CaseIterable, Identifiable {
         case .zoomOut: return ["⌘", "−"]
         case .zoomIn: return ["⌘", "+"]
         case .zoomFit: return ["⌘", "0"]
+        case .showCaptureDetail: return ["space"]
+        case .previousCapture: return ["←"]
+        case .nextCapture: return ["→"]
+        case .openCaptureInPreview: return []
+        case .closeCaptureDetail: return ["esc"]
         case .loadCaptures: return ["⌘", "⌥", "O"]
         case .revealCaptures: return ["⌘", "⇧", "O"]
         case .clearCaptures: return ["⌘", "⇧", "⌫"]
@@ -80,7 +95,9 @@ enum AppAction: String, CaseIterable, Identifiable {
     }
 
     /// The shortcut of the menu item. Start is Return in the window (handled
-    /// by the key monitor), and Cmd+Return from anywhere.
+    /// by the key monitor), and Cmd+Return from anywhere. Space, the arrows
+    /// and Escape of the detail view are handled by the key monitor too
+    /// (they must still reach the text fields).
     var shortcut: KeyboardShortcut? {
         switch self {
         case .run: return KeyboardShortcut(.return, modifiers: .command)
@@ -90,6 +107,8 @@ enum AppAction: String, CaseIterable, Identifiable {
         case .captureCurrent: return KeyboardShortcut("c", modifiers: [.command, .shift])
         case .captureAll: return KeyboardShortcut("a", modifiers: [.command, .shift])
         case .cancelCapture, .togglePhysicalScreen, .resetPhysicalScreen: return nil
+        case .showCaptureDetail, .previousCapture, .nextCapture, .openCaptureInPreview, .closeCaptureDetail:
+            return nil
         case .installAPK: return KeyboardShortcut("o", modifiers: .command)
         case .zoomOut: return KeyboardShortcut("-", modifiers: .command)
         case .zoomIn: return KeyboardShortcut("=", modifiers: .command)
@@ -120,6 +139,11 @@ extension AppState {
         case .zoomOut: return "캡처 작게 보기"
         case .zoomIn: return "캡처 크게 보기"
         case .zoomFit: return "캡처 창에 맞추기"
+        case .showCaptureDetail: return "선택한 기종 캡처 크게 보기"
+        case .previousCapture: return "이전 기종 캡처"
+        case .nextCapture: return "다음 기종 캡처"
+        case .openCaptureInPreview: return "미리보기에서 열기"
+        case .closeCaptureDetail: return "크게 보기 닫기"
         case .loadCaptures: return "캡처 폴더 불러오기"
         case .revealCaptures: return "캡처 폴더 열기"
         case .clearCaptures: return "캡처 목록 비우기"
@@ -150,6 +174,10 @@ extension AppState {
         case .zoomOut: return canZoomGallery(-1)
         case .zoomIn: return canZoomGallery(1)
         case .zoomFit: return canFitGallery
+        case .showCaptureDetail: return canShowCaptureDetail
+        case .previousCapture: return canStepCaptureDetail(-1)
+        case .nextCapture: return canStepCaptureDetail(1)
+        case .openCaptureInPreview, .closeCaptureDetail: return detailVisible
         case .loadCaptures: return !busy
         case .revealCaptures: return !captures.isEmpty
         case .clearCaptures: return !captures.isEmpty && !busy
@@ -161,7 +189,14 @@ extension AppState {
 
     /// The actions listed in the panel.
     var visibleActions: [AppAction] {
-        AppAction.allCases.filter { $0 != .cancelCapture || busy }
+        AppAction.allCases.filter { action in
+            switch action {
+            case .cancelCapture: return busy
+            case .showCaptureDetail: return !detailVisible
+            case .previousCapture, .nextCapture, .openCaptureInPreview, .closeCaptureDetail: return detailVisible
+            default: return true
+            }
+        }
     }
 
     func perform(_ action: AppAction) {
@@ -178,6 +213,11 @@ extension AppState {
         case .zoomOut: zoomGallery(-1)
         case .zoomIn: zoomGallery(1)
         case .zoomFit: fitGallery()
+        case .showCaptureDetail: showCaptureDetail()
+        case .previousCapture: stepCaptureDetail(-1)
+        case .nextCapture: stepCaptureDetail(1)
+        case .openCaptureInPreview: openDetailInPreview()
+        case .closeCaptureDetail: closeCaptureDetail()
         case .loadCaptures: chooseCaptureFolder()
         case .revealCaptures: revealCaptures()
         case .clearCaptures: clearCaptures()
@@ -244,6 +284,11 @@ struct AppCommands: Commands {
             item(.zoomOut)
             item(.zoomIn)
             item(.zoomFit)
+            item(.showCaptureDetail)
+            item(.previousCapture)
+            item(.nextCapture)
+            item(.openCaptureInPreview)
+            item(.closeCaptureDetail)
             item(.loadCaptures)
             item(.revealCaptures)
             item(.clearCaptures)

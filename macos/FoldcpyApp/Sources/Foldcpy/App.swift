@@ -85,11 +85,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             state.closeActions()
             return true
         }
+        guard !state.showActions else {
+            return false
+        }
+        // The keys of the comparison: Space opens or closes the detail view
+        // (like Quick Look), the arrows step through it, Escape closes it.
+        // Also in the empty search field, which usually has the focus, but
+        // not in other text fields.
+        if modifiers.isEmpty, state.mainTab == .compare, freeForCompareKeys(window, state: state) {
+            switch event.keyCode {
+            case 49 where state.detailVisible:
+                state.closeCaptureDetail()
+                return true
+            case 49 where state.canShowCaptureDetail:
+                state.showCaptureDetail()
+                return true
+            case 53 where state.detailVisible:
+                state.closeCaptureDetail()
+                return true
+            case 123 where state.detailVisible:
+                state.stepCaptureDetail(-1)
+                return true
+            case 124 where state.detailVisible:
+                state.stepCaptureDetail(1)
+                return true
+            default:
+                break
+            }
+        }
         // A text field handles its own keys
         if window.firstResponder is NSTextView {
             return false
         }
-        guard !state.showActions else { return false }
         switch event.keyCode {
         case 126 where modifiers.isEmpty:
             state.moveSelection(-1)
@@ -110,6 +137,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             state.focusSearch()
         }
         return false
+    }
+
+    /// No text field has the focus, or the search field has it and is empty.
+    private func freeForCompareKeys(_ window: NSWindow, state: AppState) -> Bool {
+        guard let editor = window.firstResponder as? NSTextView else { return true }
+        return editor.delegate === state.searchField && state.searchText.isEmpty
     }
 
     // MARK: - Debug snapshot
