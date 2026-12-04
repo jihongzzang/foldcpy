@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 
 enum MainTab: Hashable {
+    case screen
     case compare
     case log
 }
@@ -113,6 +114,20 @@ final class AppState: ObservableObject {
     @Published private(set) var physicalScreen = UserDefaults.standard.bool(forKey: "physicalScreen") {
         didSet { UserDefaults.standard.set(physicalScreen, forKey: "physicalScreen") }
     }
+    /// Show the phone screen in its own window (the engine's SDL window)
+    /// instead of the main window. Applies from the next start.
+    @Published private(set) var separateWindow = UserDefaults.standard.bool(forKey: "separateWindow") {
+        didSet { UserDefaults.standard.set(separateWindow, forKey: "separateWindow") }
+    }
+    /// The phone screen view has the keyboard focus
+    @Published var phoneFocused = false
+    /// The phone screen view has received a frame
+    @Published private(set) var phoneHasFrame = false
+    /// Path of the frame file of the session (--fold-embed), nil when the
+    /// phone screen is in its own window
+    @Published private(set) var embedPath: String?
+    /// Debug: FOLDCPY_FAKE_FRAME shows a frame file without an engine
+    @Published private(set) var fakeFrame = false
     /// Devices whose display size or density is overridden ("wm size" shows
     /// an "Override size"), checked when the device list is refreshed
     @Published private(set) var overriddenSerials: Set<String> = []
@@ -141,8 +156,10 @@ final class AppState: ObservableObject {
 
     // Window
     @Published var searchText = ""
-    @Published var mainTab: MainTab = .compare
+    @Published var mainTab: MainTab = UserDefaults.standard.bool(forKey: "separateWindow") ? .compare : .screen
     @Published var showActions = false
+    /// The shortcut help over the window (Cmd+/)
+    @Published var showShortcuts = ProcessInfo.processInfo.environment["FOLDCPY_SHOW_SHORTCUTS"] == "1"
     @Published var expandedSection: SidebarSection?
     private var adbMissing = false
 
@@ -150,6 +167,8 @@ final class AppState: ObservableObject {
     weak var searchField: NSTextField?
 
     private var engine: LineProcess?
+    private var frameReader: FrameReader?
+    private weak var phoneView: PhoneScreenNSView?
     private var logcat: LineProcess?
     private var pendingLogcat: [String] = []
     private var logcatFlushScheduled = false
@@ -212,6 +231,20 @@ final class AppState: ObservableObject {
     var busy: Bool { captureProgress != nil }
 
     var canCapture: Bool { ready && !busy }
+
+    /// Where the phone screen is, for the messages
+    var phoneScreenName: String {
+        embedPath != nil || (!running && !separateWindow) ? "화면 탭" : "폰 화면 창"
+    }
+
+    /// The device and fold state of the current screen.
+    var currentScreenTitle: String {
+        if customScreen != nil {
+            return "직접 지정"
+        }
+        let name = selectedPreset?.label ?? ""
+        return "\(name) · \(cover ? "접힘" : "펼침")"
+    }
 
     /// The devices matching the search field.
     var filteredPresets: [Preset] {
@@ -280,7 +313,9 @@ final class AppState: ObservableObject {
                 }
                 return text
             }
-            return "실행 중 · 폰 화면 창에서 앱을 조작하세요"
+            return embedPath != nil
+                ? "실행 중 · 화면을 클릭해 앱을 조작하세요"
+                : "실행 중 · 폰 화면 창에서 앱을 조작하세요"
         }
         if let exitMessage {
             return exitMessage
@@ -336,21 +371,20 @@ final class AppState: ObservableObject {
             errorMessage = "기종 목록을 읽지 못했습니다.\n\(list.text)"
         }
         // Debug: FOLDCPY_LOAD_CAPTURES loads a capture folder at launch
+        // Debug: FOLDCPY_FAKE_FRAME shows a frame file (the format of
+        // --fold-embed) in the screen tab without an engine; the input
+        // commands are written to the engine log
+        if let path = ProcessInfo.processInfo.environment["FOLDCPY_FAKE_FRAME"], !path.isEmpty {
+            fakeFrame = true
+            startFrameReader(path: path)
+            mainTab = .screen
+        }
         if let path = ProcessInfo.processInfo.environment["FOLDCPY_LOAD_CAPTURES"], !path.isEmpty {
             loadCaptures(from: URL(fileURLWithPath: path))
             // FOLDCPY_GALLERY_ZOOM: one of galleryZooms, to see a zoomed gallery
             if let zoom = ProcessInfo.processInfo.environment["FOLDCPY_GALLERY_ZOOM"].flatMap(Double.init),
                Self.galleryZooms.contains(zoom) {
                 galleryZoom = zoom
-            }
-            // FOLDCPY_SELECT_PRESET: select a device of the list 2 seconds
-            // after launch (after FOLDCPY_WINDOW_SIZE), like a click, to see
-            // the highlighted cards and the scrolling to them
-            if let id = ProcessInfo.processInfo.environment["FOLDCPY_SELECT_PRESET"],
-               let preset = presets.first(where: { $0.id == id }) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-                    self?.select(preset)
-                }
             }
             // FOLDCPY_CAPTURE_DETAIL: <preset id> or "custom", to see the
             // detail view of a capture
@@ -359,11 +393,31 @@ final class AppState: ObservableObject {
                 openCaptureDetail(capture)
             }
         }
+        // FOLDCPY_SELECT_PRESET: select a device of the list 2 seconds after
+        // launch (after FOLDCPY_WINDOW_SIZE), like a click: to see the
+        // highlighted cards and the scrolling to them, or a switch while
+        // running
+        if let id = ProcessInfo.processInfo.environment["FOLDCPY_SELECT_PRESET"],
+           let preset = presets.first(where: { $0.id == id }) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                self?.select(preset)
+            }
+        }
         await refreshDevices()
         await refreshAvds()
         if !hasReadyDevice {
             // What to do next is explained there
             expandedSection = .app
+        }
+        // Debug: FOLDCPY_AUTOSTART=<serial> starts on this device at launch
+        // (like the start button)
+        if let serial = ProcessInfo.processInfo.environment["FOLDCPY_AUTOSTART"], !serial.isEmpty {
+            if devices.contains(where: { $0.serial == serial }) {
+                selectedSerial = serial
+                start()
+            } else {
+                errorMessage = "FOLDCPY_AUTOSTART: 기기 \(serial)이(가) 연결되어 있지 않습니다."
+            }
         }
     }
 
@@ -523,6 +577,86 @@ final class AppState: ObservableObject {
         physicalScreen = on
     }
 
+    func setSeparateWindow(_ on: Bool) {
+        guard !running else { return }
+        separateWindow = on
+        if on && mainTab == .screen {
+            mainTab = .compare
+        } else if !on && mainTab == .compare && captures.isEmpty {
+            mainTab = .screen
+        }
+    }
+
+    // MARK: - Phone screen
+
+    /// The phone screen is shown in the screen tab.
+    var screenTabShowsPhone: Bool {
+        (running && embedPath != nil) || fakeFrame
+    }
+
+    /// Mouse and keyboard of the screen tab go to the phone.
+    var phoneInputEnabled: Bool {
+        fakeFrame || (running && ready && embedPath != nil && !busy)
+    }
+
+    private func startFrameReader(path: String) {
+        let reader = FrameReader(path: path)
+        reader.onFrame = { [weak self, weak reader] surface, width, height in
+            guard let self, let reader, self.frameReader === reader else { return }
+            if !self.phoneHasFrame {
+                self.phoneHasFrame = true
+            }
+            self.phoneView?.show(surface, width: width, height: height)
+        }
+        frameReader = reader
+        embedPath = path
+        phoneHasFrame = false
+        reader.start()
+        if phoneView != nil {
+            reader.setActive(true)
+        }
+    }
+
+    private func stopFrameReader() {
+        frameReader?.stop()
+        frameReader = nil
+        if let path = embedPath, !fakeFrame {
+            // Normally deleted by the engine
+            try? FileManager.default.removeItem(atPath: path)
+        }
+        embedPath = nil
+        phoneHasFrame = false
+        phoneView?.clear()
+    }
+
+    func attachPhoneView(_ view: PhoneScreenNSView) {
+        phoneView = view
+        frameReader?.setActive(true)
+    }
+
+    func detachPhoneView(_ view: PhoneScreenNSView) {
+        guard phoneView === view else { return }
+        phoneView = nil
+        phoneFocused = false
+        frameReader?.setActive(false)
+        // The next view gets the current frame again
+        phoneHasFrame = false
+    }
+
+    /// Mouse and keyboard of the phone screen view.
+    func sendPhoneInput(_ input: PhoneInput) {
+        guard phoneInputEnabled else { return }
+        let command = input.command
+        if fakeFrame && !running {
+            NSLog("foldcpy: input: %@", command)
+            engineLines.append("> \(command)")
+            return
+        }
+        // One command per line: no line break in the text
+        guard !command.contains("\n"), !command.contains("\r") else { return }
+        engine?.send(command)
+    }
+
     func start() {
         guard canStart, let tools = Tools.engine, let preset = selectedPreset, let serial = selectedSerial else {
             return
@@ -534,9 +668,16 @@ final class AppState: ObservableObject {
             "--fold-control",
             "--no-audio",
             "--video-bit-rate=16M",
-            "--window-x=40",
-            "--window-y=60",
         ]
+        // The engine writes the frames to a file shown by the screen tab,
+        // and opens no window
+        let embed = separateWindow ? nil
+            : (NSTemporaryDirectory() as NSString).appendingPathComponent("foldcpy-\(UUID().uuidString).frame")
+        if let embed {
+            args.append("--fold-embed=\(embed)")
+        } else {
+            args += ["--window-x=40", "--window-y=60"]
+        }
         if cover {
             args.append("--fold-cover")
         }
@@ -571,6 +712,14 @@ final class AppState: ObservableObject {
         ready = false
         stopRequested = false
         exitMessage = nil
+        if fakeFrame {
+            fakeFrame = false
+            stopFrameReader()
+        }
+        if let embed {
+            startFrameReader(path: embed)
+            mainTab = .screen
+        }
         if notice?.kind == .warning {
             notice = nil
         }
@@ -594,6 +743,7 @@ final class AppState: ObservableObject {
     func shutdown() {
         engine?.terminate()
         logcat?.terminate()
+        stopFrameReader()
     }
 
     private func engineExited(_ code: Int32, signaled: Bool) {
@@ -604,6 +754,8 @@ final class AppState: ObservableObject {
         captureProgress = nil
         liveScreen = nil
         frameSize = nil
+        let wasEmbedded = embedPath != nil
+        stopFrameReader()
 
         if stopRequested || (code == 0 && !signaled) {
             // Stop button, or the phone window was closed by the user
@@ -611,7 +763,12 @@ final class AppState: ObservableObject {
             exitWasProblem = false
         } else if !wasReady {
             let detail = engineLines.suffix(4).joined(separator: "\n")
-            errorMessage = "화면을 띄우지 못했습니다.\n\n\(detail)"
+            if wasEmbedded && engineLines.contains(where: { $0.contains("fold-embed") }) {
+                errorMessage = "이 엔진은 폰 화면을 앱 창에 띄우지 못합니다. 엔진을 다시 빌드하거나, "
+                    + "앱 · 기기에서 ‘폰 화면을 별도 창으로’를 켠 뒤 시작하세요.\n\n\(detail)"
+            } else {
+                errorMessage = "화면을 띄우지 못했습니다.\n\n\(detail)"
+            }
             exitMessage = "실행에 실패했습니다."
             exitWasProblem = true
         } else {
@@ -659,11 +816,11 @@ final class AppState: ObservableObject {
         case "app-started":
             break
         case "app-not-found":
-            show(.warning, "‘\(argument)’ 앱을 기기에서 찾지 못했습니다. 폰 화면 창에는 홈 화면이 떠 있습니다. "
+            show(.warning, "‘\(argument)’ 앱을 기기에서 찾지 못했습니다. \(phoneScreenName)에는 홈 화면이 떠 있습니다. "
                 + "패키지 이름이 맞는지(예: com.example.app), 앱이 설치되어 있는지 확인해 주세요.")
         case "app-failed":
             show(.warning, "‘\(argument)’ 앱은 설치되어 있지만 열지 못했습니다(실행 화면이 없는 앱일 수 있습니다). "
-                + "폰 화면 창에는 홈 화면이 떠 있습니다. 패키지 이름을 확인해 주세요.")
+                + "\(phoneScreenName)에는 홈 화면이 떠 있습니다. 패키지 이름을 확인해 주세요.")
         default:
             break
         }
@@ -895,7 +1052,11 @@ final class AppState: ObservableObject {
         let presetID = customScreen == nil ? selectedPreset?.id : nil
         let isCover = customScreen == nil ? cover : nil
         cancelCaptureAll = false
-        mainTab = .compare
+        // With the screen in the window, stay on it to keep working
+        let stayOnScreen = embedPath != nil && mainTab == .screen
+        if !stayOnScreen {
+            mainTab = .compare
+        }
         Task {
             captureProgress = CaptureProgress(title: Date() < settleAt
                 ? "화면이 자리 잡기를 기다리는 중" : "캡처하는 중")
@@ -905,9 +1066,12 @@ final class AppState: ObservableObject {
             let ok = interrupted ? false : await takeCapture(deviceLabel: device, stateLabel: state,
                                                                       presetID: presetID, isCover: isCover, screen: screen)
             captureProgress = nil
+            if ok && stayOnScreen {
+                show(.success, "캡처를 비교에 추가했습니다. ⌘2로 볼 수 있습니다.")
+            }
             // No failure to report when the user stopped or cancelled
             if !ok && !interrupted && running && !stopRequested {
-                errorMessage = "캡처하지 못했습니다. 폰 화면 창에 화면이 보이는지 확인해 주세요."
+                errorMessage = "캡처하지 못했습니다. \(phoneScreenName)에 화면이 보이는지 확인해 주세요."
             }
         }
     }

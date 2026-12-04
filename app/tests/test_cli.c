@@ -191,6 +191,48 @@ static void test_fold_physical_invalid(void) {
     assert(!parse_fold_args(ARRAY_LEN(argv3), argv3, &opts));
 }
 
+static void test_fold_embed(void) {
+    struct scrcpy_options opts;
+
+    char *argv1[] = {"scrcpy", "--fold=fold8", "--fold-control",
+                     "--fold-embed=/tmp/frames"};
+    assert(parse_fold_args(ARRAY_LEN(argv1), argv1, &opts));
+    assert(opts.fold_embed);
+    assert(!strcmp(opts.fold_embed, "/tmp/frames"));
+    assert(opts.new_display);
+    assert(!opts.fold_physical);
+
+    // Also with the real-screen mode
+    char *argv2[] = {"scrcpy", "--fold", "--fold-physical",
+                     "--fold-embed=/tmp/frames"};
+    assert(parse_fold_args(ARRAY_LEN(argv2), argv2, &opts));
+    assert(opts.fold_embed);
+    assert(opts.fold_physical);
+
+    // Not set by default
+    char *argv3[] = {"scrcpy", "--fold"};
+    assert(parse_fold_args(ARRAY_LEN(argv3), argv3, &opts));
+    assert(!opts.fold_embed);
+}
+
+static void test_fold_embed_invalid(void) {
+    struct scrcpy_options opts;
+
+    char *argv1[] = {"scrcpy", "--fold-embed=/tmp/frames"};
+    assert(!parse_fold_args(ARRAY_LEN(argv1), argv1, &opts));
+
+    char *argv2[] = {"scrcpy", "--fold", "--fold-embed="};
+    assert(!parse_fold_args(ARRAY_LEN(argv2), argv2, &opts));
+
+    char *argv3[] = {"scrcpy", "--fold", "--fold-embed=/tmp/frames",
+                     "--no-window"};
+    assert(!parse_fold_args(ARRAY_LEN(argv3), argv3, &opts));
+
+    char *argv4[] = {"scrcpy", "--fold", "--fold-embed=/tmp/frames",
+                     "--no-video-playback"};
+    assert(!parse_fold_args(ARRAY_LEN(argv4), argv4, &opts));
+}
+
 static void test_parse_shortcut_mods(void) {
     uint8_t mods;
     bool ok;
@@ -231,5 +273,7 @@ int main(int argc, char *argv[]) {
     test_fold_virtual();
     test_fold_physical();
     test_fold_physical_invalid();
+    test_fold_embed();
+    test_fold_embed_invalid();
     return 0;
 }

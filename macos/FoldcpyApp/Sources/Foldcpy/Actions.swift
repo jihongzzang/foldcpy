@@ -5,6 +5,8 @@ import SwiftUI
 /// in the actions panel (Cmd+K).
 enum AppAction: String, CaseIterable, Identifiable {
     case run
+    case phoneBack
+    case phoneHome
     case toggleFold
     case previousPreset
     case nextPreset
@@ -26,16 +28,21 @@ enum AppAction: String, CaseIterable, Identifiable {
     case toggleLogcat
     case refreshDevices
     case togglePhysicalScreen
+    case toggleSeparateWindow
     case resetPhysicalScreen
     case focusSearch
+    case showScreen
     case showCompare
     case showLogs
+    case showShortcuts
 
     var id: String { rawValue }
 
     var symbol: String {
         switch self {
         case .run: return "play.fill"
+        case .phoneBack: return "chevron.backward"
+        case .phoneHome: return "circle"
         case .toggleFold: return "rectangle.split.2x1"
         case .previousPreset: return "chevron.up"
         case .nextPreset: return "chevron.down"
@@ -57,10 +64,13 @@ enum AppAction: String, CaseIterable, Identifiable {
         case .toggleLogcat: return "text.alignleft"
         case .refreshDevices: return "arrow.clockwise"
         case .togglePhysicalScreen: return "iphone"
+        case .toggleSeparateWindow: return "macwindow.on.rectangle"
         case .resetPhysicalScreen: return "arrow.uturn.backward"
         case .focusSearch: return "magnifyingglass"
+        case .showScreen: return "rectangle.split.2x1"
         case .showCompare: return "rectangle.split.3x1"
         case .showLogs: return "terminal"
+        case .showShortcuts: return "keyboard"
         }
     }
 
@@ -73,7 +83,9 @@ enum AppAction: String, CaseIterable, Identifiable {
         case .nextPreset: return ["⌘", "]"]
         case .captureCurrent: return ["⌘", "⇧", "C"]
         case .captureAll: return ["⌘", "⇧", "A"]
-        case .cancelCapture, .togglePhysicalScreen, .resetPhysicalScreen: return []
+        case .cancelCapture, .togglePhysicalScreen, .resetPhysicalScreen, .toggleSeparateWindow: return []
+        case .phoneBack: return ["esc"]
+        case .phoneHome: return []
         case .installAPK: return ["⌘", "O"]
         case .zoomOut: return ["⌘", "−"]
         case .zoomIn: return ["⌘", "+"]
@@ -89,8 +101,10 @@ enum AppAction: String, CaseIterable, Identifiable {
         case .toggleLogcat: return ["⌘", "L"]
         case .refreshDevices: return ["⌘", "R"]
         case .focusSearch: return ["⌘", "F"]
-        case .showCompare: return ["⌘", "1"]
-        case .showLogs: return ["⌘", "2"]
+        case .showScreen: return ["⌘", "1"]
+        case .showCompare: return ["⌘", "2"]
+        case .showLogs: return ["⌘", "3"]
+        case .showShortcuts: return ["⌘", "/"]
         }
     }
 
@@ -106,7 +120,9 @@ enum AppAction: String, CaseIterable, Identifiable {
         case .nextPreset: return KeyboardShortcut("]", modifiers: .command)
         case .captureCurrent: return KeyboardShortcut("c", modifiers: [.command, .shift])
         case .captureAll: return KeyboardShortcut("a", modifiers: [.command, .shift])
-        case .cancelCapture, .togglePhysicalScreen, .resetPhysicalScreen: return nil
+        case .cancelCapture, .togglePhysicalScreen, .resetPhysicalScreen, .toggleSeparateWindow: return nil
+        // Escape in the phone screen, right and middle click
+        case .phoneBack, .phoneHome: return nil
         case .showCaptureDetail, .previousCapture, .nextCapture, .openCaptureInPreview, .closeCaptureDetail:
             return nil
         case .installAPK: return KeyboardShortcut("o", modifiers: .command)
@@ -119,8 +135,10 @@ enum AppAction: String, CaseIterable, Identifiable {
         case .toggleLogcat: return KeyboardShortcut("l", modifiers: .command)
         case .refreshDevices: return KeyboardShortcut("r", modifiers: .command)
         case .focusSearch: return KeyboardShortcut("f", modifiers: .command)
-        case .showCompare: return KeyboardShortcut("1", modifiers: .command)
-        case .showLogs: return KeyboardShortcut("2", modifiers: .command)
+        case .showScreen: return KeyboardShortcut("1", modifiers: .command)
+        case .showCompare: return KeyboardShortcut("2", modifiers: .command)
+        case .showLogs: return KeyboardShortcut("3", modifiers: .command)
+        case .showShortcuts: return KeyboardShortcut("/", modifiers: .command)
         }
     }
 }
@@ -129,6 +147,8 @@ extension AppState {
     func title(_ action: AppAction) -> String {
         switch action {
         case .run: return running ? "중지" : "시작"
+        case .phoneBack: return "폰: 뒤로"
+        case .phoneHome: return "폰: 홈"
         case .toggleFold: return cover ? "펼치기" : "접기"
         case .previousPreset: return "이전 기종"
         case .nextPreset: return "다음 기종"
@@ -150,10 +170,13 @@ extension AppState {
         case .toggleLogcat: return logcatRunning ? "Logcat 중지" : "Logcat 시작"
         case .refreshDevices: return "기기 목록 새로고침"
         case .togglePhysicalScreen: return physicalScreen ? "실제 화면 모드 끄기" : "실제 화면 모드 켜기"
+        case .toggleSeparateWindow: return separateWindow ? "폰 화면을 이 창에 띄우기" : "폰 화면을 별도 창으로"
         case .resetPhysicalScreen: return "폰 화면 원래대로"
         case .focusSearch: return "기종 검색"
+        case .showScreen: return "화면 보기"
         case .showCompare: return "비교 보기"
         case .showLogs: return "로그 보기"
+        case .showShortcuts: return "단축키"
         }
     }
 
@@ -165,6 +188,7 @@ extension AppState {
     func isEnabled(_ action: AppAction) -> Bool {
         switch action {
         case .run: return running || canStart
+        case .phoneBack, .phoneHome: return phoneInputEnabled
         case .toggleFold: return selectedPreset != nil && !busy
         case .previousPreset, .nextPreset: return !presets.isEmpty && !busy
         case .captureCurrent, .captureAll: return canCapture
@@ -181,9 +205,9 @@ extension AppState {
         case .loadCaptures: return !busy
         case .revealCaptures: return !captures.isEmpty
         case .clearCaptures: return !captures.isEmpty && !busy
-        case .refreshDevices, .togglePhysicalScreen: return !running
+        case .refreshDevices, .togglePhysicalScreen, .toggleSeparateWindow: return !running
         case .resetPhysicalScreen: return canResetScreen
-        case .focusSearch, .showCompare, .showLogs: return true
+        case .focusSearch, .showScreen, .showCompare, .showLogs, .showShortcuts: return true
         }
     }
 
@@ -192,6 +216,7 @@ extension AppState {
         AppAction.allCases.filter { action in
             switch action {
             case .cancelCapture: return busy
+            case .phoneBack, .phoneHome: return screenTabShowsPhone
             case .showCaptureDetail: return !detailVisible
             case .previousCapture, .nextCapture, .openCaptureInPreview, .closeCaptureDetail: return detailVisible
             default: return true
@@ -201,8 +226,14 @@ extension AppState {
 
     func perform(_ action: AppAction) {
         guard isEnabled(action) else { return }
+        if action != .showShortcuts {
+            // The help would hide the result
+            showShortcuts = false
+        }
         switch action {
         case .run: toggleRun()
+        case .phoneBack: sendPhoneInput(.back)
+        case .phoneHome: sendPhoneInput(.home)
         case .toggleFold: toggleFold()
         case .previousPreset: stepPreset(-1)
         case .nextPreset: stepPreset(1)
@@ -227,16 +258,29 @@ extension AppState {
         case .refreshDevices:
             Task { await refreshDevices() }
         case .togglePhysicalScreen: setPhysicalScreen(!physicalScreen)
+        case .toggleSeparateWindow: setSeparateWindow(!separateWindow)
         case .resetPhysicalScreen: resetPhysicalScreen()
         case .focusSearch:
             showActions = false
             focusSearch()
+        case .showScreen: mainTab = .screen
         case .showCompare: mainTab = .compare
         case .showLogs: mainTab = .log
+        case .showShortcuts: toggleShortcuts()
         }
     }
 
+    func toggleShortcuts() {
+        showActions = false
+        showShortcuts.toggle()
+    }
+
+    func closeShortcuts() {
+        showShortcuts = false
+    }
+
     func toggleActions() {
+        showShortcuts = false
         showActions.toggle()
         if !showActions {
             focusSearch()
@@ -297,10 +341,18 @@ struct AppCommands: Commands {
             item(.toggleLogcat)
             item(.refreshDevices)
             item(.togglePhysicalScreen)
+            item(.toggleSeparateWindow)
             item(.resetPhysicalScreen)
             Divider()
+            item(.phoneBack)
+            item(.phoneHome)
+            Divider()
+            item(.showScreen)
             item(.showCompare)
             item(.showLogs)
+        }
+        CommandGroup(replacing: .help) {
+            item(.showShortcuts)
         }
     }
 

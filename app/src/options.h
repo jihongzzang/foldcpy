@@ -377,6 +377,9 @@ struct scrcpy_options {
     // foldcpy: override the default display instead of creating a virtual
     // display (--fold-physical): "<w>x<h>/<dpi>" initial screen, or NULL
     const char *fold_physical;
+    // foldcpy: write the frames to this file instead of showing the window
+    // (--fold-embed), or NULL
+    const char *fold_embed;
     bool ignore_video_encoder_constraints;
     bool update_terminal_title;
 };

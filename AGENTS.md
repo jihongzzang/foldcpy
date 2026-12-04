@@ -80,7 +80,23 @@ macos/make-app.sh                 # dist/Foldcpy.app
   - `FOLDCPY_CAPTURE_DETAIL=<기종 ID|custom>`: 캡처를 불러온 직후 그 기종의 크게 보기를 연다
     (`FOLDCPY_LOAD_CAPTURES`와 함께).
   - `FOLDCPY_SELECT_PRESET=<기종 ID>`: 시작 2초 뒤 목록에서 그 기종을 고른다(클릭과 같은 경로).
+    `FOLDCPY_LOAD_CAPTURES` 없이도 된다.
+  - `FOLDCPY_SHOW_SHORTCUTS=1`: 단축키 도움말(`⌘/`)을 연 채로 시작한다.
   - `FOLDCPY_WINDOW_SIZE=<w>x<h>`: `FOLDCPY_SNAPSHOT`과 함께 쓸 때만 창 크기를 고정한다.
+  - `FOLDCPY_SNAPSHOT`이나 `FOLDCPY_DEBUG_INPUT`이 있으면 앱이 앞으로 나오지(활성화되지)
+    않는다. 사용자가 다른 앱에 치던 글자가 이 앱으로 오지 않게 하려는 것이다. 그래서 스냅샷의
+    창은 비활성 모양(회색 신호등, 폰 화면 포커스 테두리 없음)이다.
+  - `FOLDCPY_FAKE_FRAME=<파일>`: 엔진 없이 그 프레임 파일(`--fold-embed` 형식,
+    `fold_control.h`)을 `화면` 탭에 보여 준다. 화면 조작은 엔진 대신 stderr(`foldcpy: input: …`)와
+    로그 › 엔진에 적힌다. 실행 중인 엔진의 프레임 파일을 그대로 줘도 된다.
+  - `FOLDCPY_AUTOSTART=<시리얼>`: 실행하자마자 그 기기로 시작한다(시작 버튼과 같은 경로).
+  - `FOLDCPY_DEBUG_INPUT=<초>`: 그 시간 뒤 `화면` 탭의 폰 화면에 클릭·끌기·글자·특수 키·esc·
+    오른쪽 클릭·접기·`⌘/`·esc·`⌘/`·`⌘2`를 앱의 이벤트 경로(`NSApp.sendEvent`)로 보내고, 단계마다 stderr에
+    `foldcpy: input check: …`를 적는다. 손쉬운 사용 권한 없이 입력 경로를 확인하는 용도.
+    비활성 앱은 메뉴 항목의 켜짐 상태를 갱신하지 않으므로 메뉴 단축키는 처음부터 켜져 있는
+    `⌘2`로만 확인한다(접기는 `⌘U` 대신 동작을 직접 부른다).
+  - 앱의 버튼을 누르는 대신 `-separateWindow YES`처럼 UserDefaults 키를 실행 인자로 주면
+    설정을 바꾸지 않고 그 실행에만 적용된다.
   - 창 제목·크기: `osascript`의 System Events
   - 앱의 버튼은 `AXIdentifier`(접근성 레이블과 같은 문자열)로 찾는다. 이름으로는
     읽히지 않는다. 입력 소스가 한글이면 `keystroke` 대신 `key code`를 쓴다.

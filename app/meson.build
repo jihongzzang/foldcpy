@@ -20,6 +20,7 @@ src = [
     'src/file_pusher.c',
     'src/fold.c',
     'src/fold_control.c',
+    'src/fold_embed.c',
     'src/fps_counter.c',
     'src/frame_buffer.c',
     'src/hwdec.c',
@@ -149,6 +150,7 @@ dependencies = [
     dependency('libavcodec', version: '>= 60.3', static: static),
     dependency('libavutil', version: '>= 58.2', static: static),
     dependency('libswresample', static: static),
+    dependency('libswscale', static: static), # foldcpy: --fold-embed
     dependency('sdl3', version: '>= 3.2.0', static: static),
 ]
 

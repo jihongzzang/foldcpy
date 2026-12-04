@@ -21,6 +21,7 @@
 #include "events.h"
 #include "file_pusher.h"
 #include "fold_control.h"
+#include "fold_embed.h"
 #include "hwdec.h"
 #include "keyboard_sdk.h"
 #include "mouse_sdk.h"
@@ -63,6 +64,7 @@ struct scrcpy {
     struct sc_hwdec hwdec;
     struct sc_recorder recorder;
     struct sc_video_regulator video_regulator;
+    struct sc_fold_embed fold_embed; // foldcpy
 #ifdef HAVE_V4L2
     struct sc_v4l2_sink v4l2_sink;
     struct sc_video_regulator v4l2_regulator;
@@ -402,6 +404,7 @@ scrcpy(struct scrcpy_options *options) {
     bool v4l2_regulator_initialized = false;
 #endif
     bool video_regulator_initialized = false;
+    bool fold_embed_initialized = false; // foldcpy
     bool video_demuxer_started = false;
     bool audio_demuxer_started = false;
     bool hwdec_initialized = false;
@@ -507,6 +510,13 @@ scrcpy(struct scrcpy_options *options) {
     // Set hints before starting the server thread to avoid race conditions in
     // SDL
     sc_sdl_set_hints(options->render_driver, options->disable_screensaver);
+
+    // foldcpy: the window is never shown, do not bring the process to the
+    // foreground (on macOS, it would steal the focus from the Foldcpy app)
+    if (options->fold_embed
+            && !SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1")) {
+        LOGW("Could not set the background app hint");
+    }
 
     if (!sc_server_start(&s->server)) {
         goto end;
@@ -824,6 +834,7 @@ aoa_complete:
             .fold = options->fold,
             .fold_cover = options->fold_cover,
             .fold_control = options->fold_control,
+            .fold_embed = !!options->fold_embed,
             .controller = controller,
             .fp = fp,
             .kp = kp,
@@ -935,6 +946,17 @@ aoa_complete:
         }
 
         sc_frame_source_add_sink(src, &s->screen.frame_sink);
+
+        // foldcpy: write the decoded frames to a file (not delayed by the
+        // video buffer, if any)
+        if (options->fold_embed) {
+            if (!sc_fold_embed_init(&s->fold_embed, options->fold_embed)) {
+                goto end;
+            }
+            fold_embed_initialized = true;
+            sc_frame_source_add_sink(&s->video_decoder.frame_source,
+                                     &s->fold_embed.frame_sink);
+        }
     }
 
     if (options->audio_playback) {
@@ -1140,6 +1162,9 @@ end:
 
     if (video_regulator_initialized) {
         sc_video_regulator_destroy(&s->video_regulator);
+    }
+    if (fold_embed_initialized) {
+        sc_fold_embed_destroy(&s->fold_embed); // foldcpy
     }
 
 #ifdef HAVE_V4L2

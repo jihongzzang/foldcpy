@@ -30,6 +30,10 @@ struct ContentView: View {
             actionsOverlay
                 .animation(Theme.fade, value: state.showActions)
         }
+        .overlay {
+            shortcutsOverlay
+                .animation(Theme.fade, value: state.showShortcuts)
+        }
         .background {
             ZStack {
                 VisualEffectBackground()
@@ -73,6 +77,26 @@ struct ContentView: View {
             .frame(width: geo.size.width, height: geo.size.height, alignment: .bottomTrailing)
         }
         .allowsHitTesting(state.showActions)
+    }
+
+    @ViewBuilder
+    private var shortcutsOverlay: some View {
+        GeometryReader { geo in
+            ZStack {
+                if state.showShortcuts {
+                    // Click outside to close
+                    Color.black.opacity(0.32)
+                        .contentShape(Rectangle())
+                        .onTapGesture { state.closeShortcuts() }
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                    ShortcutsPanel(maxSize: CGSize(width: geo.size.width - 48, height: geo.size.height - 40))
+                        .transition(.opacity)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .allowsHitTesting(state.showShortcuts)
     }
 
     @ViewBuilder
@@ -241,6 +265,7 @@ struct BottomBar: View {
                 state.toggleActions()
             }
             .axLabel("동작 패널")
+            ShortcutsButton()
         }
     }
 
@@ -281,6 +306,31 @@ struct BottomBar: View {
             .disabled(!state.canStart)
             .axLabel("시작")
         }
+    }
+}
+
+/// Opens the shortcut help: a quiet keyboard icon at the end of the hints.
+private struct ShortcutsButton: View {
+    @EnvironmentObject private var state: AppState
+    @State private var hovered = false
+
+    var body: some View {
+        Button {
+            state.toggleShortcuts()
+        } label: {
+            Image(systemName: "keyboard")
+                .font(.system(size: 12))
+                .foregroundStyle(hovered || state.showShortcuts ? Theme.text : Theme.text2)
+                .frame(width: 26, height: 26)
+                .background(hovered || state.showShortcuts ? Theme.control : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .animation(Theme.fade, value: hovered)
+        .help("단축키 (⌘/)")
+        .axLabel("단축키")
     }
 }
 
@@ -607,11 +657,7 @@ private struct ScreenReadout: View {
     }
 
     private var title: String {
-        if state.customScreen != nil {
-            return "직접 지정"
-        }
-        let name = state.selectedPreset?.label ?? ""
-        return "\(name) · \(state.cover ? "접힘" : "펼침")"
+        state.currentScreenTitle
     }
 }
 
@@ -922,6 +968,17 @@ private struct AppDeviceForm: View {
                 state.setPhysicalScreen(on)
             }
 
+            SwitchRow(
+                title: "폰 화면을 별도 창으로",
+                detail: state.running
+                    ? "실행 중에는 바꿀 수 없습니다. 중지한 뒤 바꾸세요."
+                    : "폰 화면을 이 창의 화면 탭 대신 따로 뜨는 창에 띄웁니다. 화면 탭에서 문제가 있을 때만 켜세요.",
+                isOn: state.separateWindow,
+                enabled: !state.running
+            ) { on in
+                state.setSeparateWindow(on)
+            }
+
             ScreenResetRow()
 
             HStack(spacing: 8) {
@@ -994,13 +1051,15 @@ struct MainAreaView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Segmented(
-                    items: [(MainTab.compare, "비교"), (MainTab.log, "로그")],
+                    items: [(MainTab.screen, "화면"), (MainTab.compare, "비교"), (MainTab.log, "로그")],
                     selection: state.mainTab,
                     label: "보기"
                 ) { tab in
                     state.mainTab = tab
                 }
                 switch state.mainTab {
+                case .screen:
+                    ScreenToolbar()
                 case .compare where state.captureDetail != nil:
                     CaptureDetailToolbar()
                 case .compare:
@@ -1016,6 +1075,9 @@ struct MainAreaView: View {
 
             ZStack {
                 switch state.mainTab {
+                case .screen:
+                    ScreenTabView()
+                        .transition(.opacity)
                 case .compare:
                     CompareView()
                         .transition(.opacity)
@@ -1057,7 +1119,7 @@ private struct CompareToolbar: View {
             }
             .buttonStyle(QuietButtonStyle())
             .disabled(!state.canCapture)
-            .help("지금 폰 화면 창에 보이는 화면 한 장을 추가합니다 (⌘⇧C)")
+            .help("지금 \(state.phoneScreenName)에 보이는 화면 한 장을 추가합니다 (⌘⇧C)")
             .axLabel("현재 화면 캡처")
 
             Button {
@@ -1156,13 +1218,13 @@ struct CompareView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.text)
                 Text(state.ready
-                     ? "폰 화면 창에서 확인할 앱 화면을 띄운 뒤 캡처하세요."
+                     ? "\(state.phoneScreenName)에서 확인할 앱 화면을 띄운 뒤 캡처하세요."
                      : "먼저 왼쪽에서 기종을 고르고 ⏎ 로 시작하세요.")
                     .font(Theme.small)
                     .foregroundStyle(Theme.text2)
             }
             VStack(spacing: 0) {
-                hint(["⌘", "⇧", "C"], "현재 화면 캡처", "지금 폰 화면 창에 보이는 화면 한 장을 추가합니다.")
+                hint(["⌘", "⇧", "C"], "현재 화면 캡처", "지금 \(state.phoneScreenName)에 보이는 화면 한 장을 추가합니다.")
                 Hairline()
                 hint(["⌘", "⇧", "A"], "모든 기종 캡처",
                      "모든 기종을 펼침·접힘으로 바꿔 가며 찍습니다. \(state.captureAllEstimate) 걸립니다.")

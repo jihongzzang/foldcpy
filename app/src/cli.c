@@ -101,6 +101,7 @@ enum {
     OPT_FOLD_PRESETS,
     OPT_FOLD_CONTROL,
     OPT_FOLD_PHYSICAL,
+    OPT_FOLD_EMBED,
     OPT_LIST_APPS,
     OPT_START_APP,
     OPT_SCREEN_OFF_TIMEOUT,
@@ -1122,6 +1123,16 @@ static const struct sc_option options[] = {
                 "depending on its physical state). The original values are "
                 "restored when scrcpy exits, even if it is killed or if the "
                 "device is disconnected.",
+    },
+    {
+        .longopt_id = OPT_FOLD_EMBED,
+        .longopt = "fold-embed",
+        .argdesc = "file",
+        .text = "With --fold, never show the window: write every video frame "
+                "(BGRA) into a memory-mapped file instead, so that another "
+                "process (the Foldcpy app) can display it. The file is "
+                "created (or truncated) on start and deleted on exit. The "
+                "file format is described in fold_control.h.",
     },
     {
         .longopt_id = OPT_FOLD_PRESETS,
@@ -3033,6 +3044,9 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
             case OPT_FOLD_PHYSICAL:
                 fold_physical = true;
                 break;
+            case OPT_FOLD_EMBED:
+                opts->fold_embed = optarg;
+                break;
             case OPT_START_APP:
                 opts->start_app = optarg;
                 break;
@@ -3311,6 +3325,27 @@ parse_args_with_getopt(struct scrcpy_cli_args *args, int argc, char *argv[],
     if (fold_physical && !opts->fold) {
         LOGE("--fold-physical requires --fold");
         return false;
+    }
+
+    if (opts->fold_embed) {
+        if (!opts->fold) {
+            LOGE("--fold-embed requires --fold");
+            return false;
+        }
+        if (!*opts->fold_embed) {
+            LOGE("--fold-embed requires a file path");
+            return false;
+        }
+        // The frames come from the video decoder of the (hidden) window
+        if (!opts->window || !opts->video_playback) {
+            LOGE("--fold-embed is incompatible with --no-window and "
+                 "--no-video-playback");
+            return false;
+        }
+        if (v4l2) {
+            LOGE("--fold-embed is incompatible with --v4l2-sink");
+            return false;
+        }
     }
 
     if (opts->fold) {

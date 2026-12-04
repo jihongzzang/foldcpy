@@ -122,6 +122,9 @@ struct sc_screen {
         bool custom; // use custom_screen instead of the preset
         struct sc_fold_screen custom_screen;
         bool report; // write state changes to stdout (--fold-control)
+        // the window is never shown, the frames are written to a file by
+        // another frame sink (--fold-embed)
+        bool embed;
     } fold;
 };
 
@@ -132,6 +135,7 @@ struct sc_screen_params {
     const char *fold; // foldcpy: fold preset id, or NULL
     bool fold_cover;
     bool fold_control;
+    bool fold_embed;
 
     struct sc_controller *controller;
     struct sc_file_pusher *fp;

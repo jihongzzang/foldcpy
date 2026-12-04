@@ -842,6 +842,7 @@ sc_screen_init(struct sc_screen *screen,
     screen->flex_display = params->flex_display;
 
     screen->fold.enabled = false;
+    screen->fold.embed = false;
     if (params->fold) {
         int fold_index = sc_fold_presets_find(params->fold);
         assert(fold_index != -1); // validated by the cli
@@ -850,6 +851,7 @@ sc_screen_init(struct sc_screen *screen,
         screen->fold.cover = params->fold_cover;
         screen->fold.custom = false;
         screen->fold.report = params->fold_control;
+        screen->fold.embed = params->fold_embed;
     }
 
     screen->bg.r = (params->background_color >> 16) & 0xFF;
@@ -1095,7 +1097,30 @@ error_destroy_mutex:
 }
 
 static void
+sc_screen_report_ready(struct sc_screen *screen) {
+    if (screen->fold.enabled && screen->fold.report) {
+        printf("FOLDCPY ready\n");
+        fflush(stdout);
+        // foldcpy: report the initial state and video size
+        sc_screen_fold_report_state(screen);
+        sc_screen_fold_report_frame(screen);
+    }
+}
+
+static void
 sc_screen_show_initial_window(struct sc_screen *screen) {
+    // foldcpy: with --fold-embed, the window stays hidden (but the frames are
+    // still consumed, for the screenshots and the coordinates of the input
+    // commands)
+    if (screen->fold.embed) {
+        if (screen->req.start_fps_counter) {
+            sc_fps_counter_start(&screen->fps_counter);
+        }
+        screen->window_shown = true;
+        sc_screen_report_ready(screen);
+        return;
+    }
+
     int x = screen->req.x != SC_WINDOW_POSITION_UNDEFINED
           ? screen->req.x : (int) SDL_WINDOWPOS_CENTERED;
     int y = screen->req.y != SC_WINDOW_POSITION_UNDEFINED
@@ -1134,13 +1159,7 @@ sc_screen_show_initial_window(struct sc_screen *screen) {
     sc_sdl_show_window(screen->window);
     sc_screen_update_content_rect(screen);
 
-    if (screen->fold.enabled && screen->fold.report) {
-        printf("FOLDCPY ready\n");
-        fflush(stdout);
-        // foldcpy: report the initial state and video size
-        sc_screen_fold_report_state(screen);
-        sc_screen_fold_report_frame(screen);
-    }
+    sc_screen_report_ready(screen); // foldcpy
 }
 
 void
@@ -1318,6 +1337,11 @@ sc_screen_apply_frame(struct sc_screen *screen, bool can_resize) {
 
         set_content_size(screen, new_content_size, can_resize);
         sc_screen_update_content_rect(screen);
+    }
+
+    if (screen->fold.embed) {
+        // foldcpy: the window is hidden, do not upload nor render the frame
+        return true;
     }
 
     bool ok = sc_texture_update(&screen->tex, frame);
@@ -1565,7 +1589,8 @@ sc_screen_handle_event(struct sc_screen *screen, const SDL_Event *event) {
         case SC_EVENT_DEVICE_DISCONNECTED:
             assert(!screen->disconnected);
             screen->disconnected = true;
-            if (!screen->window_shown) {
+            // foldcpy: with --fold-embed, the window is never visible
+            if (!screen->window_shown || screen->fold.embed) {
                 // No window open
                 return;
             }
