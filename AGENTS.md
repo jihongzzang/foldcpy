@@ -61,7 +61,8 @@ macos/make-app.sh                 # dist/Foldcpy.app
 
 ## 검증 환경
 
-- 에뮬레이터 AVD `foldcpy_test` (Android 15). 창 없이 켠다:
+- 에뮬레이터 AVD `foldcpy_test` (`macos/setup.sh`가 설치된 최신 시스템 이미지로 만든다.
+  2026-12-04 두 번째 Mac에서는 Android 17). 창 없이 켠다:
   `~/Library/Android/sdk/emulator/emulator -avd foldcpy_test -no-window -no-audio -no-boot-anim`
 - 이 Mac에서는 화면 전체 캡처(`screencapture`)가 권한 때문에 안 된다. 대신:
   - 엔진 화면: 제어 명령 `screenshot <경로>`
@@ -71,10 +72,20 @@ macos/make-app.sh                 # dist/Foldcpy.app
   - 기기 없음·허용 필요 화면: `FOLDCPY_FAKE_ADB_DEVICES`에 `adb devices -l` 출력을
     넣으면 그 내용을 기기 목록으로 쓴다.
   - 번들 밖에서 앱을 실행할 때는 `FOLDCPY_BUILD_DIR=<레포>/x`로 엔진 위치를 알려 준다.
+  - `FOLDCPY_FAKE_SCREEN_OVERRIDE=1`: 준비된 기기를 모두 "화면 크기가 바뀌어 있음"으로
+    표시한다(폰 화면 원래대로 버튼의 강조 상태 확인용).
+  - `FOLDCPY_LOAD_CAPTURES=<폴더>`: 시작할 때 그 캡처 폴더를 `비교`에 불러온다.
+    `open --env`로 번들 앱에도 넘길 수 있다.
+  - `FOLDCPY_GALLERY_ZOOM=<1|1.5|2|3|4>`: `비교`의 확대 배율(1은 창에 맞춤).
+  - `FOLDCPY_WINDOW_SIZE=<w>x<h>`: `FOLDCPY_SNAPSHOT`과 함께 쓸 때만 창 크기를 고정한다.
   - 창 제목·크기: `osascript`의 System Events
   - 앱의 버튼은 `AXIdentifier`(접근성 레이블과 같은 문자열)로 찾는다. 이름으로는
     읽히지 않는다. 입력 소스가 한글이면 `keystroke` 대신 `key code`를 쓴다.
-- 실제 갤럭시(One UI)에서는 아직 검증된 적이 없다.
+- 실제 갤럭시: 2026-12-04 Galaxy Z Fold6(SM-F956N, One UI, Android 17)에서 처음 실행했다.
+  실기기에 `wm size`/`wm density`를 거는 시험(실제 화면 모드)은 사용자 화면을 바꾸므로
+  사용자 허락을 받은 뒤에만 한다.
+- 이 Mac에서는 터미널에 손쉬운 사용 권한이 없어 osascript로 앱 버튼·단축키를 누를 수 없다
+  (-1712, -1719). 앱 없이 확인할 때는 엔진을 직접 실행하고 표준입력으로 제어 명령을 보낸다.
 
 ## 보고 형식
 
