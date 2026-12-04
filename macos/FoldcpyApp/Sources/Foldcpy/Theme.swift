@@ -200,9 +200,43 @@ struct DarkField: View {
     }
 }
 
+/// A setting that is on or off: title and switch on one line, the
+/// explanation under them.
+struct SwitchRow: View {
+    let title: String
+    let detail: String
+    let isOn: Bool
+    var enabled = true
+    let onChange: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: Binding(get: { isOn }, set: onChange)) {
+                Text(title)
+                    .font(Theme.small)
+                    .foregroundStyle(Theme.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .tint(Theme.accent)
+            .disabled(!enabled)
+            .axLabel(title)
+            Text(detail)
+                .font(Theme.caption)
+                .foregroundStyle(Theme.text3)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .opacity(enabled ? 1 : 0.6)
+    }
+}
+
 /// Window size class, in a quiet tint.
 struct SizeClassBadge: View {
     let sizeClass: SizeClass
+    /// Smaller, for the cards of the gallery
+    var compact = false
 
     private var color: Color {
         switch sizeClass {
@@ -214,12 +248,12 @@ struct SizeClassBadge: View {
 
     var body: some View {
         Text(sizeClass.rawValue)
-            .font(.system(size: 11, weight: .medium))
+            .font(.system(size: compact ? 10 : 11, weight: .medium))
             .foregroundStyle(color)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 6)
-            .frame(height: 18)
+            .padding(.horizontal, compact ? 5 : 6)
+            .frame(height: compact ? 15 : 18)
             .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
     }
 }

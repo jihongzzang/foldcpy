@@ -367,6 +367,9 @@ struct SidebarView: View {
         if !state.hasReadyDevice {
             Text(state.emulatorStarting ? "에뮬레이터 켜는 중" : "기기 연결 필요")
                 .foregroundStyle(Theme.warning)
+        } else if state.selectedScreenOverridden && !state.running {
+            Text("폰 화면 크기 바뀜")
+                .foregroundStyle(Theme.warning)
         } else {
             let package = state.packageName.trimmingCharacters(in: .whitespaces)
             Text(package.isEmpty ? "홈 화면으로 시작" : package)
@@ -876,6 +879,19 @@ private struct AppDeviceForm: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            SwitchRow(
+                title: "실제 화면 모드",
+                detail: state.running
+                    ? "실행 중에는 바꿀 수 없습니다. 중지한 뒤 바꾸세요."
+                    : "가상 화면 대신 폰의 실제 화면 크기를 바꿉니다. One UI 작업 표시줄이 실제 기기처럼 보입니다. 끝나면 원래대로 돌아갑니다.",
+                isOn: state.physicalScreen,
+                enabled: !state.running
+            ) { on in
+                state.setPhysicalScreen(on)
+            }
+
+            ScreenResetRow()
+
             HStack(spacing: 8) {
                 Button("APK 설치…") {
                     state.chooseAPK()
@@ -894,6 +910,46 @@ private struct AppDeviceForm: View {
         Text(text)
             .font(.system(size: 10))
             .foregroundStyle(Theme.text3)
+    }
+}
+
+/// Undo a display size left on the phone (reboot or crash during a physical
+/// screen session). Stands out when the phone is known to be resized.
+private struct ScreenResetRow: View {
+    @EnvironmentObject private var state: AppState
+
+    var body: some View {
+        let overridden = state.selectedScreenOverridden
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Button {
+                    state.resetPhysicalScreen()
+                } label: {
+                    HStack(spacing: 5) {
+                        if state.resettingScreen {
+                            ProgressView().controlSize(.mini)
+                        }
+                        Text("폰 화면 원래대로")
+                    }
+                }
+                .buttonStyle(QuietButtonStyle(prominent: overridden))
+                .disabled(!state.canResetScreen)
+                .axLabel("폰 화면 원래대로")
+                if overridden {
+                    Label("화면 크기가 바뀌어 있음", systemImage: "exclamationmark.triangle.fill")
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.warning)
+                        .lineLimit(1)
+                }
+            }
+            Text(overridden
+                 ? "실제 화면 모드가 끝나지 못해 남은 값일 수 있습니다. 눌러서 공장 값으로 되돌리세요."
+                 : "재부팅 등으로 바뀐 화면 크기가 남았을 때 누르세요. 크기와 밀도를 공장 값으로 되돌립니다.")
+                .font(Theme.caption)
+                .foregroundStyle(Theme.text3)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
@@ -947,45 +1003,77 @@ private struct CompareToolbar: View {
     var body: some View {
         Spacer(minLength: 8)
 
-        Button {
-            state.captureCurrent()
-        } label: {
-            Label("현재 화면 캡처", systemImage: "camera")
+        // The capture buttons lose their titles when the window is narrow
+        ViewThatFits(in: .horizontal) {
+            buttons(titled: true)
+            buttons(titled: false)
         }
-        .buttonStyle(QuietButtonStyle())
-        .disabled(!state.canCapture)
-        .help("지금 폰 화면 창에 보이는 화면 한 장을 추가합니다 (⌘⇧C)")
-        .axLabel("현재 화면 캡처")
+    }
 
-        Button {
-            state.captureAll()
-        } label: {
-            Label("모든 기종 캡처", systemImage: "rectangle.stack")
-        }
-        .buttonStyle(QuietButtonStyle())
-        .disabled(!state.canCapture)
-        .help("모든 기종을 펼침·접힘으로 바꿔 가며 찍습니다. \(state.captureAllEstimate) 걸립니다 (⌘⇧A)")
-        .axLabel("모든 기종 캡처")
+    private func buttons(titled: Bool) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                state.captureCurrent()
+            } label: {
+                if titled {
+                    Label("현재 화면 캡처", systemImage: "camera")
+                } else {
+                    Image(systemName: "camera")
+                }
+            }
+            .buttonStyle(QuietButtonStyle())
+            .disabled(!state.canCapture)
+            .help("지금 폰 화면 창에 보이는 화면 한 장을 추가합니다 (⌘⇧C)")
+            .axLabel("현재 화면 캡처")
 
-        IconButton(symbol: "minus", label: "캡처 작게 보기 (⌘−)") {
-            state.zoomGallery(-1)
-        }
-        .disabled(!state.canZoomGallery(-1))
+            Button {
+                state.captureAll()
+            } label: {
+                if titled {
+                    Label("모든 기종 캡처", systemImage: "rectangle.stack")
+                } else {
+                    Image(systemName: "rectangle.stack")
+                }
+            }
+            .buttonStyle(QuietButtonStyle())
+            .disabled(!state.canCapture)
+            .help("모든 기종을 펼침·접힘으로 바꿔 가며 찍습니다. \(state.captureAllEstimate) 걸립니다 (⌘⇧A)")
+            .axLabel("모든 기종 캡처")
 
-        IconButton(symbol: "plus", label: "캡처 크게 보기 (⌘+)") {
-            state.zoomGallery(1)
-        }
-        .disabled(!state.canZoomGallery(1))
+            IconButton(symbol: "minus", label: "캡처 작게 보기 (⌘−)") {
+                state.zoomGallery(-1)
+            }
+            .disabled(!state.canZoomGallery(-1))
 
-        IconButton(symbol: "folder", label: "캡처 폴더 열기") {
-            state.revealCaptures()
-        }
-        .disabled(state.captures.isEmpty)
+            IconButton(symbol: "plus", label: "캡처 크게 보기 (⌘+)") {
+                state.zoomGallery(1)
+            }
+            .disabled(!state.canZoomGallery(1))
 
-        IconButton(symbol: "trash", label: "캡처 목록 비우기 (저장된 PNG 파일은 지우지 않습니다)") {
-            state.clearCaptures()
+            Button("맞춤") {
+                state.fitGallery()
+            }
+            .buttonStyle(QuietButtonStyle())
+            .disabled(!state.canFitGallery)
+            .help("모든 캡처가 창 안에 들어오게 합니다 (⌘0)")
+            .axLabel("캡처 창에 맞추기")
+
+            IconButton(symbol: "tray.and.arrow.down", label: "캡처 폴더 불러오기 (⌘⌥O)") {
+                state.chooseCaptureFolder()
+            }
+            .disabled(state.busy)
+
+            IconButton(symbol: "folder", label: "캡처 폴더 열기") {
+                state.revealCaptures()
+            }
+            .disabled(state.captures.isEmpty)
+
+            IconButton(symbol: "trash", label: "캡처 목록 비우기 (저장된 PNG 파일은 지우지 않습니다)") {
+                state.clearCaptures()
+            }
+            .disabled(state.captures.isEmpty || state.busy)
         }
-        .disabled(state.captures.isEmpty || state.busy)
+        .fixedSize()
     }
 }
 
@@ -1035,9 +1123,20 @@ struct CompareView: View {
             .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline))
             .frame(maxWidth: 460)
-            Text("PNG 파일은 그림 › Foldcpy 폴더에 저장됩니다.")
+            HStack(spacing: 6) {
+                Text("PNG 파일은 그림 › Foldcpy 폴더에 저장됩니다.")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.text3)
+                Button("예전 캡처 불러오기") {
+                    state.chooseCaptureFolder()
+                }
+                .buttonStyle(.plain)
                 .font(Theme.caption)
-                .foregroundStyle(Theme.text3)
+                .foregroundStyle(Theme.accent)
+                .disabled(state.busy)
+                .help("그림 › Foldcpy 아래의 캡처 폴더를 골라 비교합니다 (⌘⌥O)")
+                .axLabel("캡처 폴더 불러오기")
+            }
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1115,44 +1214,176 @@ private struct CaptureProgressRow: View {
     }
 }
 
+/// A group of captures under one heading: unfolded, folded, custom sizes.
+private struct GallerySection: Identifiable {
+    let id: String
+    let title: String
+    let captures: [Capture]
+
+    /// Unfolded first, then folded, each in the order of the device list.
+    static func make(_ captures: [Capture], presets: [Preset]) -> [GallerySection] {
+        func order(_ capture: Capture) -> Int {
+            capture.presetID.flatMap { id in presets.firstIndex { $0.id == id } } ?? presets.count
+        }
+        func sorted(_ list: [Capture]) -> [Capture] {
+            // Stable: captures of the same screen stay in the order taken
+            list.enumerated()
+                .sorted { (order($0.element), $0.offset) < (order($1.element), $1.offset) }
+                .map(\.element)
+        }
+        let groups: [(String, String, [Capture])] = [
+            ("main", "펼침", captures.filter { $0.isCover == false }),
+            ("cover", "접힘", captures.filter { $0.isCover == true }),
+            ("custom", "직접 지정", captures.filter { $0.isCover == nil }),
+        ]
+        return groups.filter { !$0.2.isEmpty }.map { GallerySection(id: $0.0, title: $0.1, captures: sorted($0.2)) }
+    }
+}
+
+/// Where the cards go. Every card uses the same display-pixels-to-points
+/// scale; the cards of a section wrap to the width of the window.
+private enum GalleryLayout {
+    static let padding: CGFloat = 16
+    static let spacing: CGFloat = 8
+    static let rowSpacing: CGFloat = 12
+    static let sectionSpacing: CGFloat = 14
+    static let headerHeight: CGFloat = 24
+    static let imageCaptionGap: CGFloat = 6
+    static let captionHeight: CGFloat = 46
+    /// Room for the caption under a narrow screen
+    static let minCardWidth: CGFloat = 76
+    /// Never larger than 1 point for 2 display pixels
+    static let maxScale: CGFloat = 0.5
+
+    static func cardWidth(_ capture: Capture, scale: CGFloat) -> CGFloat {
+        max(capture.displaySize.width * scale, minCardWidth)
+    }
+
+    static func rows(_ captures: [Capture], scale: CGFloat, width: CGFloat) -> [[Capture]] {
+        var rows: [[Capture]] = []
+        var row: [Capture] = []
+        var used: CGFloat = 0
+        for capture in captures {
+            let w = cardWidth(capture, scale: scale)
+            if !row.isEmpty && used + spacing + w > width {
+                rows.append(row)
+                row = []
+                used = 0
+            }
+            used += (row.isEmpty ? 0 : spacing) + w
+            row.append(capture)
+        }
+        if !row.isEmpty {
+            rows.append(row)
+        }
+        return rows
+    }
+
+    static func imageHeight(_ row: [Capture], scale: CGFloat) -> CGFloat {
+        (row.map(\.displaySize.height).max() ?? 0) * scale
+    }
+
+    static func height(_ sections: [GallerySection], scale: CGFloat, width: CGFloat) -> CGFloat {
+        var total = padding * 2 + sectionSpacing * CGFloat(max(sections.count - 1, 0))
+        for section in sections {
+            let rows = rows(section.captures, scale: scale, width: width)
+            total += headerHeight + rowSpacing * CGFloat(max(rows.count - 1, 0))
+            for row in rows {
+                total += imageHeight(row, scale: scale) + imageCaptionGap + captionHeight
+            }
+        }
+        return total
+    }
+
+    /// The largest scale at which the widest screen still fits the width.
+    static func widthLimit(_ sections: [GallerySection], width: CGFloat) -> CGFloat {
+        let widest = sections.flatMap(\.captures).map(\.displaySize.width).max() ?? 1
+        return min(maxScale, width / max(widest, 1))
+    }
+
+    /// The largest scale at which every card fits in the size, without
+    /// scrolling (the smallest scale tried if they never fit).
+    static func fitScale(_ sections: [GallerySection], size: CGSize) -> CGFloat {
+        var low: CGFloat = 0.01
+        var high = widthLimit(sections, width: size.width)
+        guard high > low, height(sections, scale: low, width: size.width) <= size.height else {
+            return min(low, high)
+        }
+        for _ in 0..<24 {
+            let mid = (low + high) / 2
+            if height(sections, scale: mid, width: size.width) <= size.height {
+                low = mid
+            } else {
+                high = mid
+            }
+        }
+        return low
+    }
+}
+
 /// All captures are drawn at the same display-pixels-to-points scale, so that
 /// a wide screen really looks wider than a narrow one. The scale comes from
 /// the size of the display, not of the image: a capture whose video was
 /// scaled down by the device is drawn as large as it would be at full size.
+/// By default the scale makes every card fit in the window; zooming in
+/// scrolls vertically.
 private struct GalleryView: View {
+    @EnvironmentObject private var state: AppState
     let captures: [Capture]
     let zoom: Double
 
-    private let captionHeight: CGFloat = 86
-    private let padding: CGFloat = 20
-    private static let endID = "gallery-end"
-
     var body: some View {
         GeometryReader { geo in
-            let tallest = captures.map(\.displaySize.height).max() ?? 1
-            // Keep room for the caption and the horizontal scroller
-            let available = max(geo.size.height - captionHeight - padding * 2 - 16, 80)
-            let scale = min(available / max(tallest, 1), 1) * zoom
+            let sections = GallerySection.make(captures, presets: state.presets)
+            let width = max(geo.size.width - GalleryLayout.padding * 2, 100)
+            let fit = GalleryLayout.fitScale(sections, size: CGSize(width: width, height: geo.size.height))
+            let scale = min(fit * zoom, GalleryLayout.widthLimit(sections, width: width))
 
             ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
-                    HStack(alignment: .top, spacing: 20) {
-                        ForEach(captures) { capture in
-                            CaptureCard(capture: capture, scale: scale, imageAreaHeight: tallest * scale,
-                                        captionHeight: captionHeight)
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: GalleryLayout.sectionSpacing) {
+                        ForEach(sections) { section in
+                            sectionView(section, scale: scale, width: width)
+                        }
+                    }
+                    .padding(GalleryLayout.padding)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .onChange(of: captures.count) { _ in
+                    guard let last = captures.last?.id else { return }
+                    // After the new card is laid out
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        withAnimation(Theme.fade) { proxy.scrollTo(last) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func sectionView(_ section: GallerySection, scale: CGFloat, width: CGFloat) -> some View {
+        let rows = GalleryLayout.rows(section.captures, scale: scale, width: width)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text(section.title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text("\(section.captures.count)장")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.text3)
+            }
+            .frame(height: GalleryLayout.headerHeight, alignment: .topLeading)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+
+            VStack(alignment: .leading, spacing: GalleryLayout.rowSpacing) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    let imageHeight = GalleryLayout.imageHeight(row, scale: scale)
+                    HStack(alignment: .top, spacing: GalleryLayout.spacing) {
+                        ForEach(row) { capture in
+                            CaptureCard(capture: capture, scale: scale, imageAreaHeight: imageHeight)
                                 .id(capture.id)
                                 .transition(.opacity)
                         }
-                        Color.clear
-                            .frame(width: 1, height: 1)
-                            .id(Self.endID)
-                    }
-                    .padding(padding)
-                }
-                .onChange(of: captures.count) { _ in
-                    // After the new card is laid out
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        withAnimation(Theme.fade) { proxy.scrollTo(Self.endID, anchor: .trailing) }
                     }
                 }
             }
@@ -1164,7 +1395,6 @@ private struct CaptureCard: View {
     let capture: Capture
     let scale: CGFloat
     let imageAreaHeight: CGFloat
-    let captionHeight: CGFloat
     @State private var hovered = false
 
     var body: some View {
@@ -1172,7 +1402,7 @@ private struct CaptureCard: View {
         let height = capture.displaySize.height * scale
         let screen = capture.screen
 
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: GalleryLayout.imageCaptionGap) {
             Button {
                 NSWorkspace.shared.open(capture.url)
             } label: {
@@ -1180,46 +1410,39 @@ private struct CaptureCard: View {
                     .resizable()
                     .interpolation(.high)
                     .frame(width: width, height: height)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .strokeBorder(Color.white.opacity(hovered ? 0.32 : 0.14)))
             }
             .buttonStyle(.plain)
             .onHover { hovered = $0 }
             .animation(Theme.fade, value: hovered)
-            .help("클릭하면 PNG 파일을 엽니다")
+            .help("\(capture.deviceLabel) \(capture.stateLabel) · 클릭하면 PNG 파일을 엽니다")
             .axLabel("\(capture.deviceLabel) \(capture.stateLabel) 캡처 열기")
             .frame(height: imageAreaHeight, alignment: .bottom)
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(capture.deviceLabel)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                    Text(capture.stateLabel)
-                        .font(Theme.small)
-                        .foregroundStyle(Theme.text2)
-                }
-                .lineLimit(1)
-                Text("\(screen.pixelText) px · \(screen.dpPlainText) dp")
-                    .font(Theme.digits)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(capture.presetID == nil ? capture.deviceLabel : capture.shortDeviceLabel)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text("\(screen.dpPlainText) dp")
+                    .font(.system(size: 10).monospacedDigit())
                     .foregroundStyle(Theme.text2)
-                    .lineLimit(1)
                 HStack(spacing: 4) {
-                    SizeClassBadge(sizeClass: screen.widthClass)
-                        .help("너비 Window Size Class")
-                    SizeClassBadge(sizeClass: screen.heightClass)
-                        .help("높이 Window Size Class")
-                    Text("너비 · 높이")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Theme.text3)
+                    SizeClassBadge(sizeClass: screen.widthClass, compact: true)
+                    if capture.isDownscaled {
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Theme.warning)
+                            .help("영상 축소됨 \(capture.imagePixelText). " + DownscaleNote.help)
+                    }
                 }
-                if capture.isDownscaled {
-                    DownscaleNote(text: "영상 축소됨 \(capture.imagePixelText)")
-                }
+                .help("너비 Window Size Class \(screen.widthClass.rawValue) · "
+                      + "높이 \(screen.heightClass.rawValue) · \(screen.pixelText) px")
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .frame(height: captionHeight, alignment: .top)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(height: GalleryLayout.captionHeight, alignment: .top)
             .accessibilityElement(children: .combine)
             .axLabel("\(capture.deviceLabel) \(capture.stateLabel)")
             .accessibilityValue("\(screen.pixelText) px, \(screen.dpPlainText) dp, "
@@ -1227,7 +1450,7 @@ private struct CaptureCard: View {
                 + (capture.isDownscaled ? ", 영상 축소됨 \(capture.imagePixelText)" : ""))
         }
         // The caption may be wider than a narrow cover screen
-        .frame(minWidth: max(width, 184), alignment: .leading)
+        .frame(width: GalleryLayout.cardWidth(capture, scale: scale), alignment: .leading)
     }
 }
 

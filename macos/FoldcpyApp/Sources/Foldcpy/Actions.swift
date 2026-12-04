@@ -14,10 +14,14 @@ enum AppAction: String, CaseIterable, Identifiable {
     case installAPK
     case zoomOut
     case zoomIn
+    case zoomFit
+    case loadCaptures
     case revealCaptures
     case clearCaptures
     case toggleLogcat
     case refreshDevices
+    case togglePhysicalScreen
+    case resetPhysicalScreen
     case focusSearch
     case showCompare
     case showLogs
@@ -36,10 +40,14 @@ enum AppAction: String, CaseIterable, Identifiable {
         case .installAPK: return "arrow.down.app"
         case .zoomOut: return "minus.magnifyingglass"
         case .zoomIn: return "plus.magnifyingglass"
+        case .zoomFit: return "arrow.up.left.and.down.right.magnifyingglass"
+        case .loadCaptures: return "tray.and.arrow.down"
         case .revealCaptures: return "folder"
         case .clearCaptures: return "trash"
         case .toggleLogcat: return "text.alignleft"
         case .refreshDevices: return "arrow.clockwise"
+        case .togglePhysicalScreen: return "iphone"
+        case .resetPhysicalScreen: return "arrow.uturn.backward"
         case .focusSearch: return "magnifyingglass"
         case .showCompare: return "rectangle.split.3x1"
         case .showLogs: return "terminal"
@@ -55,10 +63,12 @@ enum AppAction: String, CaseIterable, Identifiable {
         case .nextPreset: return ["⌘", "]"]
         case .captureCurrent: return ["⌘", "⇧", "C"]
         case .captureAll: return ["⌘", "⇧", "A"]
-        case .cancelCapture: return []
+        case .cancelCapture, .togglePhysicalScreen, .resetPhysicalScreen: return []
         case .installAPK: return ["⌘", "O"]
         case .zoomOut: return ["⌘", "−"]
         case .zoomIn: return ["⌘", "+"]
+        case .zoomFit: return ["⌘", "0"]
+        case .loadCaptures: return ["⌘", "⌥", "O"]
         case .revealCaptures: return ["⌘", "⇧", "O"]
         case .clearCaptures: return ["⌘", "⇧", "⌫"]
         case .toggleLogcat: return ["⌘", "L"]
@@ -79,10 +89,12 @@ enum AppAction: String, CaseIterable, Identifiable {
         case .nextPreset: return KeyboardShortcut("]", modifiers: .command)
         case .captureCurrent: return KeyboardShortcut("c", modifiers: [.command, .shift])
         case .captureAll: return KeyboardShortcut("a", modifiers: [.command, .shift])
-        case .cancelCapture: return nil
+        case .cancelCapture, .togglePhysicalScreen, .resetPhysicalScreen: return nil
         case .installAPK: return KeyboardShortcut("o", modifiers: .command)
         case .zoomOut: return KeyboardShortcut("-", modifiers: .command)
         case .zoomIn: return KeyboardShortcut("=", modifiers: .command)
+        case .zoomFit: return KeyboardShortcut("0", modifiers: .command)
+        case .loadCaptures: return KeyboardShortcut("o", modifiers: [.command, .option])
         case .revealCaptures: return KeyboardShortcut("o", modifiers: [.command, .shift])
         case .clearCaptures: return KeyboardShortcut(.delete, modifiers: [.command, .shift])
         case .toggleLogcat: return KeyboardShortcut("l", modifiers: .command)
@@ -107,10 +119,14 @@ extension AppState {
         case .installAPK: return "APK 설치…"
         case .zoomOut: return "캡처 작게 보기"
         case .zoomIn: return "캡처 크게 보기"
+        case .zoomFit: return "캡처 창에 맞추기"
+        case .loadCaptures: return "캡처 폴더 불러오기"
         case .revealCaptures: return "캡처 폴더 열기"
         case .clearCaptures: return "캡처 목록 비우기"
         case .toggleLogcat: return logcatRunning ? "Logcat 중지" : "Logcat 시작"
         case .refreshDevices: return "기기 목록 새로고침"
+        case .togglePhysicalScreen: return physicalScreen ? "실제 화면 모드 끄기" : "실제 화면 모드 켜기"
+        case .resetPhysicalScreen: return "폰 화면 원래대로"
         case .focusSearch: return "기종 검색"
         case .showCompare: return "비교 보기"
         case .showLogs: return "로그 보기"
@@ -133,9 +149,12 @@ extension AppState {
         case .toggleLogcat: return logcatRunning || selectedDevice?.isReady == true
         case .zoomOut: return canZoomGallery(-1)
         case .zoomIn: return canZoomGallery(1)
+        case .zoomFit: return canFitGallery
+        case .loadCaptures: return !busy
         case .revealCaptures: return !captures.isEmpty
         case .clearCaptures: return !captures.isEmpty && !busy
-        case .refreshDevices: return !running
+        case .refreshDevices, .togglePhysicalScreen: return !running
+        case .resetPhysicalScreen: return canResetScreen
         case .focusSearch, .showCompare, .showLogs: return true
         }
     }
@@ -158,6 +177,8 @@ extension AppState {
         case .installAPK: chooseAPK()
         case .zoomOut: zoomGallery(-1)
         case .zoomIn: zoomGallery(1)
+        case .zoomFit: fitGallery()
+        case .loadCaptures: chooseCaptureFolder()
         case .revealCaptures: revealCaptures()
         case .clearCaptures: clearCaptures()
         case .toggleLogcat:
@@ -165,6 +186,8 @@ extension AppState {
             toggleLogcat()
         case .refreshDevices:
             Task { await refreshDevices() }
+        case .togglePhysicalScreen: setPhysicalScreen(!physicalScreen)
+        case .resetPhysicalScreen: resetPhysicalScreen()
         case .focusSearch:
             showActions = false
             focusSearch()
@@ -220,12 +243,16 @@ struct AppCommands: Commands {
             item(.captureAll)
             item(.zoomOut)
             item(.zoomIn)
+            item(.zoomFit)
+            item(.loadCaptures)
             item(.revealCaptures)
             item(.clearCaptures)
             Divider()
             item(.installAPK)
             item(.toggleLogcat)
             item(.refreshDevices)
+            item(.togglePhysicalScreen)
+            item(.resetPhysicalScreen)
             Divider()
             item(.showCompare)
             item(.showLogs)

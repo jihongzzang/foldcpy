@@ -130,6 +130,9 @@ struct Capture: Identifiable {
     let id = UUID()
     let deviceLabel: String
     let stateLabel: String
+    /// The preset and fold state, nil for a custom size
+    let presetID: String?
+    let isCover: Bool?
     let screen: Screen
     let url: URL
     let image: NSImage
@@ -153,4 +156,50 @@ struct Capture: Identifiable {
     }
 
     var imagePixelText: String { "\(Int(pixelSize.width))×\(Int(pixelSize.height))" }
+
+    /// The device name without the common prefix, for narrow cards.
+    var shortDeviceLabel: String {
+        for prefix in ["Galaxy Z ", "Galaxy "] where deviceLabel.hasPrefix(prefix) {
+            return String(deviceLabel.dropFirst(prefix.count))
+        }
+        return deviceLabel
+    }
+
+    /// Load a PNG saved by the app or by a script. The file name says which
+    /// screen it is: "<preset id>-<main|cover>.png" ("fold8-main.png"), or the
+    /// name the app gives ("03 Galaxy Z Fold8 펼침.png"). Nil for other files,
+    /// and for custom sizes (the name does not give the density).
+    static func load(url: URL, presets: [Preset]) -> Capture? {
+        guard url.pathExtension.lowercased() == "png" else { return nil }
+        // Korean file names may be decomposed (NFD)
+        let name = url.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping
+        var match: (preset: Preset, cover: Bool)?
+        if let dash = name.lastIndex(of: "-") {
+            let id = String(name[..<dash])
+            let side = String(name[name.index(after: dash)...])
+            if side == "main" || side == "cover", let preset = presets.first(where: { $0.id == id }) {
+                match = (preset, side == "cover")
+            }
+        }
+        if match == nil {
+            // "NN <label> <펼침|접힘>"
+            var words = name.split(separator: " ").map(String.init)
+            if words.count >= 3, words[0].allSatisfy(\.isNumber) {
+                let side = words.removeLast()
+                let label = words.dropFirst().joined(separator: " ")
+                if side == "펼침" || side == "접힘", let preset = presets.first(where: { $0.label == label }) {
+                    match = (preset, side == "접힘")
+                }
+            }
+        }
+        guard let match, let image = NSImage(contentsOf: url) else { return nil }
+        let rep = image.representations.first
+        let pixelSize = CGSize(width: rep?.pixelsWide ?? Int(image.size.width),
+                               height: rep?.pixelsHigh ?? Int(image.size.height))
+        guard pixelSize.width > 0, pixelSize.height > 0 else { return nil }
+        return Capture(deviceLabel: match.preset.label, stateLabel: match.cover ? "접힘" : "펼침",
+                       presetID: match.preset.id, isCover: match.cover,
+                       screen: match.preset.screen(cover: match.cover),
+                       url: url, image: image, pixelSize: pixelSize)
+    }
 }

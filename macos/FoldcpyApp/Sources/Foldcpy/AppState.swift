@@ -102,13 +102,23 @@ final class AppState: ObservableObject {
     @Published var packageName = UserDefaults.standard.string(forKey: "packageName") ?? "" {
         didSet { UserDefaults.standard.set(packageName, forKey: "packageName") }
     }
+    /// Resize the device's own display instead of a virtual one
+    /// (`--fold-physical`). Applies from the next start.
+    @Published private(set) var physicalScreen = UserDefaults.standard.bool(forKey: "physicalScreen") {
+        didSet { UserDefaults.standard.set(physicalScreen, forKey: "physicalScreen") }
+    }
+    /// Devices whose display size or density is overridden ("wm size" shows
+    /// an "Override size"), checked when the device list is refreshed
+    @Published private(set) var overriddenSerials: Set<String> = []
+    /// "wm size reset" etc. is running
+    @Published private(set) var resettingScreen = false
 
     // Captures
     @Published var captures: [Capture] = []
     @Published var captureProgress: CaptureProgress?
-    /// Size of the gallery relative to "as tall as the window allows"
+    /// Size of the gallery relative to "every capture fits in the window"
     @Published var galleryZoom = 1.0
-    static let galleryZooms = [0.35, 0.5, 0.7, 1.0]
+    static let galleryZooms = [1.0, 1.5, 2.0, 3.0, 4.0]
 
     // Logs
     @Published var logcatLines: [String] = []
@@ -137,6 +147,8 @@ final class AppState: ObservableObject {
     private var settleAt = Date.distantPast
     private var screenshotResults: [String: Bool] = [:]
     private var captureDir: URL?
+    /// The folder last loaded with "캡처 폴더 불러오기" (only read, never written)
+    private var loadedCaptureDir: URL?
     private var cancelCaptureAll = false
 
     /// Fixed delays before a screenshot (there is no "content settled" event):
@@ -180,7 +192,7 @@ final class AppState: ObservableObject {
     }
 
     var canStart: Bool {
-        !running && selectedDevice?.isReady == true && selectedPreset != nil && Tools.engine != nil
+        !running && !resettingScreen && selectedDevice?.isReady == true && selectedPreset != nil && Tools.engine != nil
     }
 
     var busy: Bool { captureProgress != nil }
@@ -309,6 +321,15 @@ final class AppState: ObservableObject {
         if presets.isEmpty {
             errorMessage = "기종 목록을 읽지 못했습니다.\n\(list.text)"
         }
+        // Debug: FOLDCPY_LOAD_CAPTURES loads a capture folder at launch
+        if let path = ProcessInfo.processInfo.environment["FOLDCPY_LOAD_CAPTURES"], !path.isEmpty {
+            loadCaptures(from: URL(fileURLWithPath: path))
+            // FOLDCPY_GALLERY_ZOOM: one of galleryZooms, to see a zoomed gallery
+            if let zoom = ProcessInfo.processInfo.environment["FOLDCPY_GALLERY_ZOOM"].flatMap(Double.init),
+               Self.galleryZooms.contains(zoom) {
+                galleryZoom = zoom
+            }
+        }
         await refreshDevices()
         await refreshAvds()
         if !hasReadyDevice {
@@ -335,6 +356,82 @@ final class AppState: ObservableObject {
         }
         if selectedDevice == nil {
             selectedSerial = devices.first { $0.isReady }?.serial ?? devices.first?.serial
+        }
+        await checkScreenOverrides(adb)
+    }
+
+    // MARK: - Physical screen
+
+    var selectedScreenOverridden: Bool {
+        selectedSerial.map { overriddenSerials.contains($0) } ?? false
+    }
+
+    var canResetScreen: Bool {
+        !running && !resettingScreen && selectedDevice?.isReady == true && !adbMissing
+    }
+
+    /// Whether the display of each ready device has been resized, e.g. by a
+    /// physical screen session that did not restore it (reboot, crash).
+    /// Not while running: the engine changes the display on purpose.
+    private func checkScreenOverrides(_ adb: String) async {
+        guard !running else { return }
+        let before = selectedScreenOverridden
+        var found: Set<String> = []
+        // Debug: FOLDCPY_FAKE_SCREEN_OVERRIDE marks every ready device as resized
+        let fake = ProcessInfo.processInfo.environment["FOLDCPY_FAKE_SCREEN_OVERRIDE"] != nil
+        for device in devices where device.isReady {
+            if fake {
+                found.insert(device.serial)
+                continue
+            }
+            let size = await Tools.run(adb, ["-s", device.serial, "shell", "wm", "size"])
+            let density = await Tools.run(adb, ["-s", device.serial, "shell", "wm", "density"])
+            if size.text.contains("Override size") || density.text.contains("Override density") {
+                found.insert(device.serial)
+            }
+        }
+        guard !running else { return }
+        overriddenSerials = found
+        if selectedScreenOverridden && !before {
+            // The reset button is there
+            expandedSection = .app
+            show(.warning, "폰 화면 크기가 바뀌어 있습니다. 앱 · 기기에서 ‘폰 화면 원래대로’를 누르세요.")
+        }
+    }
+
+    /// Undo the size and density overrides of the selected device, for when
+    /// a physical screen session could not restore them. Also forgets the
+    /// values saved by the engine, so that the next session does not
+    /// restore stale ones.
+    func resetPhysicalScreen() {
+        guard canResetScreen, let adb = Tools.adb, let serial = selectedSerial else { return }
+        resettingScreen = true
+        show(.progress, "폰 화면을 원래대로 돌리는 중입니다.")
+        Task {
+            defer { resettingScreen = false }
+            var failures: [String] = []
+            let commands: [[String]] = [
+                ["wm", "size", "reset"],
+                ["wm", "density", "reset"],
+                ["rm", "-f", "/data/local/tmp/foldcpy-physical-restore.txt"],
+            ]
+            for command in commands {
+                let out = await Tools.run(adb, ["-s", serial, "shell"] + command)
+                if out.status != 0 {
+                    let text = out.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    failures.append(command.joined(separator: " ") + (text.isEmpty ? "" : ": \(text.suffix(200))"))
+                }
+            }
+            if notice?.kind == .progress {
+                notice = nil
+            }
+            if failures.isEmpty {
+                overriddenSerials.remove(serial)
+                show(.success, "폰 화면 크기와 밀도를 원래대로 돌렸습니다.")
+            } else {
+                errorMessage = "폰 화면을 원래대로 돌리지 못했습니다. 폰 연결을 확인한 뒤 다시 눌러 주세요.\n\n"
+                    + failures.joined(separator: "\n")
+            }
         }
     }
 
@@ -390,6 +487,13 @@ final class AppState: ObservableObject {
 
     // MARK: - Session
 
+    /// The mode is chosen at start: the engine changes the device's display
+    /// for the whole session and restores it on exit.
+    func setPhysicalScreen(_ on: Bool) {
+        guard !running else { return }
+        physicalScreen = on
+    }
+
     func start() {
         guard canStart, let tools = Tools.engine, let preset = selectedPreset, let serial = selectedSerial else {
             return
@@ -406,6 +510,9 @@ final class AppState: ObservableObject {
         ]
         if cover {
             args.append("--fold-cover")
+        }
+        if physicalScreen {
+            args.append("--fold-physical")
         }
         let package = packageName.trimmingCharacters(in: .whitespaces)
         if !package.isEmpty {
@@ -717,7 +824,8 @@ final class AppState: ObservableObject {
     /// (State changes are animated by the views, with animation(_:value:):
     /// a withAnimation here followed by another change in the same turn left
     /// some views with the old state.)
-    private func takeCapture(deviceLabel: String, stateLabel: String, screen: Screen) async -> Bool {
+    private func takeCapture(deviceLabel: String, stateLabel: String, presetID: String?, isCover: Bool?,
+                             screen: Screen) async -> Bool {
         guard let dir = ensureCaptureDir() else { return false }
         let index = String(format: "%02d", captures.count + 1)
         let safe = "\(deviceLabel) \(stateLabel)".replacingOccurrences(of: "/", with: "-")
@@ -742,7 +850,8 @@ final class AppState: ObservableObject {
         let rep = image.representations.first
         let pixelSize = CGSize(width: rep?.pixelsWide ?? Int(image.size.width),
                                height: rep?.pixelsHigh ?? Int(image.size.height))
-        captures.append(Capture(deviceLabel: deviceLabel, stateLabel: stateLabel, screen: screen,
+        captures.append(Capture(deviceLabel: deviceLabel, stateLabel: stateLabel,
+                                presetID: presetID, isCover: isCover, screen: screen,
                                 url: url, image: image, pixelSize: pixelSize))
         return true
     }
@@ -751,6 +860,8 @@ final class AppState: ObservableObject {
         guard canCapture, let screen = currentScreen else { return }
         let device = customScreen == nil ? (selectedPreset?.label ?? "") : "직접 지정"
         let state = customScreen == nil ? (cover ? "접힘" : "펼침") : screen.dpText
+        let presetID = customScreen == nil ? selectedPreset?.id : nil
+        let isCover = customScreen == nil ? cover : nil
         cancelCaptureAll = false
         mainTab = .compare
         Task {
@@ -759,7 +870,8 @@ final class AppState: ObservableObject {
             // Just after a switch, the scroll bars are still fading out
             await waitSettled()
             let interrupted = captureInterrupted
-            let ok = interrupted ? false : await takeCapture(deviceLabel: device, stateLabel: state, screen: screen)
+            let ok = interrupted ? false : await takeCapture(deviceLabel: device, stateLabel: state,
+                                                                      presetID: presetID, isCover: isCover, screen: screen)
             captureProgress = nil
             // No failure to report when the user stopped or cancelled
             if !ok && !interrupted && running && !stopRequested {
@@ -815,6 +927,7 @@ final class AppState: ObservableObject {
                     if captureInterrupted { break outer }
 
                     let ok = await takeCapture(deviceLabel: preset.label, stateLabel: state,
+                                               presetID: preset.id, isCover: isCover,
                                                screen: liveScreen ?? target)
                     if !ok && !captureInterrupted {
                         failed.append("\(preset.label) \(state)")
@@ -849,6 +962,58 @@ final class AppState: ObservableObject {
         guard !busy else { return }
         captures.removeAll()
         captureDir = nil
+        loadedCaptureDir = nil
+    }
+
+    func chooseCaptureFolder() {
+        guard !busy else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "불러오기"
+        panel.message = "비교할 캡처 폴더를 고르세요. 그림 › Foldcpy 아래에 찍은 날짜별로 있습니다."
+        let pictures = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
+        panel.directoryURL = loadedCaptureDir?.deletingLastPathComponent()
+            ?? pictures?.appendingPathComponent("Foldcpy")
+        if panel.runModal() == .OK, let url = panel.url {
+            loadCaptures(from: url)
+        }
+    }
+
+    /// Replace the gallery with the PNG files of a capture folder. The files
+    /// are only read: new captures go to a new folder.
+    func loadCaptures(from dir: URL) {
+        guard !busy else { return }
+        guard !presets.isEmpty else {
+            errorMessage = "기종 목록이 없어 캡처를 불러올 수 없습니다."
+            return
+        }
+        let files: [URL]
+        do {
+            files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil,
+                                                                options: [.skipsHiddenFiles])
+        } catch {
+            errorMessage = "캡처 폴더를 읽지 못했습니다: \(error.localizedDescription)"
+            return
+        }
+        let pngs = files.filter { $0.pathExtension.lowercased() == "png" }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        let loaded = pngs.compactMap { Capture.load(url: $0, presets: presets) }
+        guard !loaded.isEmpty else {
+            errorMessage = "\(dir.lastPathComponent) 폴더에서 불러올 캡처를 찾지 못했습니다.\n\n"
+                + "파일 이름이 fold8-main.png, fold8-cover.png 또는 "
+                + "‘03 Galaxy Z Fold8 펼침.png’ 형식인 PNG만 불러옵니다."
+            return
+        }
+        captures = loaded
+        captureDir = nil
+        loadedCaptureDir = dir
+        galleryZoom = 1.0
+        mainTab = .compare
+        let skipped = pngs.count - loaded.count
+        show(.info, "\(dir.lastPathComponent)에서 \(loaded.count)장을 불러왔습니다."
+             + (skipped > 0 ? " 기종을 알 수 없는 \(skipped)장은 뺐습니다." : ""))
     }
 
     func canZoomGallery(_ delta: Int) -> Bool {
@@ -863,9 +1028,17 @@ final class AppState: ObservableObject {
         galleryZoom = Self.galleryZooms[index + delta]
     }
 
+    var canFitGallery: Bool { !captures.isEmpty && galleryZoom != 1.0 }
+
+    /// Back to every capture fitting in the window.
+    func fitGallery() {
+        mainTab = .compare
+        galleryZoom = 1.0
+    }
+
     func revealCaptures() {
-        if let captureDir {
-            NSWorkspace.shared.open(captureDir)
+        if let dir = captureDir ?? loadedCaptureDir {
+            NSWorkspace.shared.open(dir)
         }
     }
 

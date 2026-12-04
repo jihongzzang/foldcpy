@@ -117,6 +117,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Screen capture is not always permitted, so the app can save an image of
     /// its own window: 3 seconds after launch, and again on every SIGUSR1.
     private func installSnapshotHook(path: String, quit: Bool) {
+        // FOLDCPY_WINDOW_SIZE=<w>x<h> (points) gives the window a known size
+        // (the size of the last session is restored otherwise)
+        let size = ProcessInfo.processInfo.environment["FOLDCPY_WINDOW_SIZE"]?
+            .split(separator: "x").compactMap { Double($0) }
+        if let size, size.count == 2 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                NSApp.windows.first(where: { Self.isMain($0) })?
+                    .setContentSize(NSSize(width: size[0], height: size[1]))
+            }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             Self.writeSnapshot(to: path)
             if quit {
